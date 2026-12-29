@@ -47,7 +47,17 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
         padding={10}
         background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
       >
-        {downloading ? <ProgressView /> : <Image systemName="photo" foregroundStyle="secondary" />}
+        {downloading ? (
+          <ProgressView />
+        ) : (
+          <Image
+            systemName="photo"
+            foregroundStyle="secondary"
+            resizable
+            scaleToFit
+            frame={{ width: 16, height: 16 }}
+          />
+        )}
         <VStack alignment="leading" spacing={2}>
           <Text font="subheadline" foregroundStyle="primary">
             {downloading ? "正在下载图片..." : `${alt || "图片加载失败"} (${errorMsg})`}
@@ -74,17 +84,19 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
 }
 
 function AttachmentLinkBlock({ text, url }: { text: string; url: string }) {
+  const [showUrl, setShowUrl] = useState(false)
   const [downloading, setDownloading] = useState(false)
   const [status, setStatus] = useState("")
 
   const handleDownload = async () => {
+    setShowUrl(true)
     if (downloading) return
     setDownloading(true)
     setStatus("")
     try {
       const result = await downloadAttachmentToTemp(url, text)
       if (result.openedInBrowser) {
-        setStatus("已在内置浏览器打开")
+        setStatus("已在内置浏览器打开，也可复制上方地址")
         return
       }
       const shareSheet = (globalThis as Record<string, unknown>).ShareSheet as
@@ -103,25 +115,54 @@ function AttachmentLinkBlock({ text, url }: { text: string; url: string }) {
     }
   }
 
+  const handleCopyUrl = async () => {
+    try {
+      const pasteboard = (globalThis as Record<string, unknown>).Pasteboard as
+        | { setString?: (value: string) => Promise<void> }
+        | undefined
+      if (pasteboard && typeof pasteboard.setString === "function") {
+        await pasteboard.setString(url)
+        setStatus("已复制文件地址")
+      } else {
+        setStatus("当前环境不支持 Pasteboard")
+      }
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   return (
     <VStack
       alignment="leading"
-      spacing={4}
+      spacing={6}
       padding={10}
       background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
     >
       <HStack spacing={8}>
-        <Image systemName="doc.fill" foregroundStyle="systemBlue" />
+        <Image
+          systemName="doc.fill"
+          foregroundStyle="systemBlue"
+          resizable
+          scaleToFit
+          frame={{ width: 16, height: 16 }}
+        />
         <Text font="subheadline" foregroundStyle="primary">
           {text}
         </Text>
         <Spacer />
-        {downloading ? (
-          <ProgressView />
-        ) : (
-          <Button title="下载" action={handleDownload} />
-        )}
+        {downloading ? <ProgressView /> : <Button title="下载" action={handleDownload} />}
       </HStack>
+      {showUrl ? (
+        <VStack alignment="leading" spacing={4}>
+          <Text font="caption" foregroundStyle="secondary">
+            {url}
+          </Text>
+          <HStack>
+            <Button title="复制地址" action={handleCopyUrl} />
+            <Spacer />
+          </HStack>
+        </VStack>
+      ) : null}
       {status ? (
         <Text font="caption" foregroundStyle="secondary">
           {status}
