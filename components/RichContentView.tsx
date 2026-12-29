@@ -1,5 +1,5 @@
-import { HStack, Image, ProgressView, Text, VStack, useState } from "scripting"
-import { downloadImageToTemp } from "../services/imageCache"
+import { Button, HStack, Image, ProgressView, Spacer, Text, VStack, useState } from "scripting"
+import { downloadAttachmentToTemp, downloadImageToTemp } from "../services/imageCache"
 import type { ContentBlock } from "../types/forum"
 
 interface RichContentViewProps {
@@ -73,6 +73,60 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
   )
 }
 
+function AttachmentLinkBlock({ text, url }: { text: string; url: string }) {
+  const [downloading, setDownloading] = useState(false)
+  const [status, setStatus] = useState("")
+
+  const handleDownload = async () => {
+    if (downloading) return
+    setDownloading(true)
+    setStatus("")
+    try {
+      const filePath = await downloadAttachmentToTemp(url, text)
+      const shareSheet = (globalThis as Record<string, unknown>).ShareSheet as
+        | { present?: (items: unknown[]) => Promise<boolean> }
+        | undefined
+      if (shareSheet && typeof shareSheet.present === "function") {
+        await shareSheet.present([filePath])
+        setStatus("已导出文件")
+      } else {
+        setStatus(`已缓存到: ${filePath}`)
+      }
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err))
+    } finally {
+      setDownloading(false)
+    }
+  }
+
+  return (
+    <VStack
+      alignment="leading"
+      spacing={4}
+      padding={10}
+      background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+    >
+      <HStack spacing={8}>
+        <Image systemName="doc.fill" foregroundStyle="systemBlue" />
+        <Text font="subheadline" foregroundStyle="primary">
+          {text}
+        </Text>
+        <Spacer />
+        {downloading ? (
+          <ProgressView />
+        ) : (
+          <Button title="下载" action={handleDownload} />
+        )}
+      </HStack>
+      {status ? (
+        <Text font="caption" foregroundStyle="secondary">
+          {status}
+        </Text>
+      ) : null}
+    </VStack>
+  )
+}
+
 export function RichContentView({ blocks }: RichContentViewProps) {
   return (
     <VStack alignment="leading" spacing={10}>
@@ -124,14 +178,7 @@ export function RichContentView({ blocks }: RichContentViewProps) {
           return <RemoteImageBlock key={index} url={block.url} alt={block.alt} />
         }
 
-        return (
-          <HStack key={index} spacing={6}>
-            <Image systemName="link" foregroundStyle="systemBlue" />
-            <Text font="subheadline" foregroundStyle="systemBlue">
-              {block.text}
-            </Text>
-          </HStack>
-        )
+        return <AttachmentLinkBlock key={index} text={block.text} url={block.url} />
       })}
     </VStack>
   )

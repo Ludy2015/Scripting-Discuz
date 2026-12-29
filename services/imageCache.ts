@@ -79,3 +79,153 @@ export async function downloadImageToTemp(url: string): Promise<string> {
   memoryImageCache.set(url, filePath)
   return filePath
 }
+
+function sanitizeFileName(name: string): string {
+  return name.replace(/[\\/:*?"<>|\r\n]+/g, "_").trim()
+}
+
+function extractFileNameFromDisposition(header: string | null): string {
+  if (!header) return ""
+  const utf8Match = header.match(/filename\*=UTF-8''([^;\r\n]+)/i)
+  if (utf8Match?.[1]) {
+    try {
+      return sanitizeFileName(decodeURIComponent(utf8Match[1]))
+    } catch {
+      return sanitizeFileName(utf8Match[1])
+    }
+  }
+  const normalMatch = header.match(/filename=["']?([^"';\r\n]+)["']?/i)
+  return normalMatch?.[1] ? sanitizeFileName(normalMatch[1]) : ""
+}
+
+function guessAttachmentName(url: string, suggestedName?: string, disposition?: string | null): string {
+  const fromHeader = extractFileNameFromDisposition(disposition || null)
+  if (fromHeader) return fromHeader
+  if (suggestedName) {
+    const clean = sanitizeFileName(suggestedName)
+    if (/\.[a-z0-9]{1,8}$/i.test(clean)) return clean
+  }
+  const urlPath = url.split("?")[0]
+  const lastSeg = urlPath.split("/").pop() || ""
+  if (/\.[a-z0-9]{1,8}$/i.test(lastSeg)) {
+    return sanitizeFileName(lastSeg)
+  }
+  const fallbackBase = suggestedName ? sanitizeFileName(suggestedName) : `attachment_${hashUrl(url)}`
+  return `${fallbackBase}.bin`
+}
+
+interface WebViewDownloadController {
+  loadURL: (url: string) => Promise<boolean>
+  callAsyncJavaScript: <T = unknown>(script: string, args?: Record<string, unknown>) => Promise<T>
+  dispose: () => void
+}
+
+async function downloadViaWebView(
+  url: string,
+  dataApi: GlobalDataLike & { fromBase64String?: (b64: string) => unknown }
+): Promise<{ rawData: unknown; disposition: string | null } | null> {
+  const Ctor = (globalThis as Record<string, unknown>).WebViewController as
+    | (new () => WebViewDownloadController)
+    | undefined
+  if (typeof Ctor !== "function" || typeof dataApi.fromBase64String !== "function") {
+    return null
+  }
+
+  const baseUrl = getForumBaseUrl()
+  const controller = new Ctor()
+  try {
+    await controller.loadURL(`${baseUrl}/forum.php`)
+    const result = await controller.callAsyncJavaScript<{
+      ok: boolean
+      status: number
+      base64?: string
+      disposition?: string | null
+    }>(
+      `const res = await fetch(targetUrl, { credentials: "include" });
+      if (!res.ok) return { ok: false, status: res.status };
+      const buf = await res.arrayBuffer();
+      const bytes = new Uint8Array(buf);
+      let bin = "";
+      const chunk = 0x8000;
+      for (let i = 0; i < bytes.length; i += chunk) {
+        bin += String.fromCharCode.apply(null, Array.from(bytes.subarray(i, i + chunk)));
+      }
+      return {
+        ok: true,
+        status: res.status,
+        base64: btoa(bin),
+        disposition: res.headers.get("content-disposition")
+      };`,
+      { targetUrl: url }
+    )
+
+    if (!result?.ok || !result.base64) {
+      throw new Error(`WebView 下载失败 (HTTP ${result?.status ?? "未知"})`)
+    }
+    const rawData = dataApi.fromBase64String(result.base64)
+    if (!rawData) {
+      throw new Error("Base64 转换 Scripting Data 失败")
+    }
+    return { rawData, disposition: result.disposition || null }
+  } finally {
+    controller.dispose()
+  }
+}
+
+/**
+ * 下载帖子附件/文件到临时目录并返回本地文件路径（支持 fetch 与 WebView 会话兜底）
+ */
+export async function downloadAttachmentToTemp(url: string, suggestedName?: string): Promise<string> {
+  const fm = (globalThis as Record<string, unknown>).FileManager as GlobalFileManagerLike | undefined
+  const dataApi = (globalThis as Record<string, unknown>).Data as
+    | (GlobalDataLike & { fromBase64String?: (b64: string) => unknown })
+    | undefined
+
+  if (!fm?.temporaryDirectory || typeof fm.writeAsData !== "function" || !dataApi) {
+    throw new Error("当前环境不支持 FileManager/Data 文件写入")
+  }
+
+  const headers: Record<string, string> = {
+    "User-Agent":
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
+  }
+  const baseUrl = getForumBaseUrl()
+  if (baseUrl) headers.Referer = `${baseUrl}/`
+  const cookie = getForumCookie()
+  if (cookie) headers.Cookie = cookie
+
+  let rawData: unknown = null
+  let disposition: string | null = null
+
+  try {
+    const response = await fetch(url, { headers })
+    const contentType = response.headers.get("content-type") || ""
+    if (response.ok && !contentType.includes("text/html")) {
+      const buffer = await response.arrayBuffer()
+      rawData =
+        typeof dataApi.fromArrayBuffer === "function"
+          ? dataApi.fromArrayBuffer(buffer)
+          : typeof dataApi.fromUint8Array === "function"
+            ? dataApi.fromUint8Array(new Uint8Array(buffer))
+            : null
+      disposition = response.headers.get("content-disposition")
+    }
+  } catch {
+    // 忽略 fetch 失败，尝试 WebView 会话兜底
+  }
+
+  if (!rawData) {
+    const wvResult = await downloadViaWebView(url, dataApi)
+    if (!wvResult) {
+      throw new Error("下载失败（可能需要登录后在 WebView 会话中下载）")
+    }
+    rawData = wvResult.rawData
+    disposition = wvResult.disposition
+  }
+
+  const fileName = guessAttachmentName(url, suggestedName, disposition)
+  const dir = fm.temporaryDirectory.replace(/\/+$/, "")
+  const filePath = `${dir}/${fileName}`
+  await fm.writeAsData(filePath, rawData)
+  return filePath
+}

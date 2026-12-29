@@ -14,6 +14,7 @@ import {
   CATEGORY_ICON_OPTIONS,
   deleteCategory,
   getCategories,
+  moveCategory,
   resetCategoriesToDefault,
   upsertCategory,
 } from "../services/discuz"
@@ -82,6 +83,12 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
     setMsg("已重置为仅保留综合讨论区")
   }
 
+  const handleMove = (id: string, direction: "up" | "down") => {
+    const next = moveCategory(id, direction)
+    setCategories(next)
+    onCategoriesChange(next)
+  }
+
   return (
     <List navigationTitle="分类管理" navigationBarTitleDisplayMode="inline">
       <Section header={<Text>{editingId ? "编辑分类" : "新增分类"}</Text>}>
@@ -143,8 +150,8 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
       ) : null}
 
       <Section header={<Text>已保存分类（共 {categories.length} 个）</Text>}>
-        {categories.map((item) => (
-          <HStack key={item.id} spacing={10}>
+        {categories.map((item, idx) => (
+          <HStack key={item.id} spacing={8}>
             <Image systemName={item.icon || "folder.fill"} foregroundStyle="systemBlue" />
             <VStack alignment="leading" spacing={2}>
               <Text font="headline" foregroundStyle="primary">
@@ -155,6 +162,16 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
               </Text>
             </VStack>
             <Spacer />
+            {idx > 0 ? (
+              <Button action={() => handleMove(item.id, "up")}>
+                <Image systemName="arrow.up" foregroundStyle="systemBlue" />
+              </Button>
+            ) : null}
+            {idx < categories.length - 1 ? (
+              <Button action={() => handleMove(item.id, "down")}>
+                <Image systemName="arrow.down" foregroundStyle="systemBlue" />
+              </Button>
+            ) : null}
             <Button title="编辑" action={() => handleEdit(item)} />
             <Button title="删除" foregroundStyle="red" action={() => handleDelete(item.id)} />
           </HStack>

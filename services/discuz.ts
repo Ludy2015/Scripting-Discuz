@@ -171,6 +171,19 @@ export function deleteCategory(id: string): ForumCategory[] {
   return next
 }
 
+export function moveCategory(id: string, direction: "up" | "down"): ForumCategory[] {
+  const list = [...getCategories()]
+  const index = list.findIndex((c) => c.id === id)
+  if (index < 0) return list
+  const targetIndex = direction === "up" ? index - 1 : index + 1
+  if (targetIndex < 0 || targetIndex >= list.length) return list
+  const temp = list[index]
+  list[index] = list[targetIndex]
+  list[targetIndex] = temp
+  saveCategories(list)
+  return list
+}
+
 interface WebViewControllerLike {
   loadURL: (url: string) => Promise<boolean>
   evaluateJavaScript: <T = unknown>(script: string) => Promise<T | null | undefined>
@@ -533,10 +546,11 @@ export async function fetchThreadMainPost(
     throw new Error(`未找到主楼正文容器（页面标题: ${pageTitle}）`)
   }
 
-  // 主楼附件图片有时位于正文容器外的 <ul class="img_list"> / <div class="pattl">
+  // 主楼附件图片/文件有时位于正文容器外的 <ul class="img_list"> / <ul class="attnm"> / <div class="pattl">
   const ulImgMatch = scope.match(/<ul\b[^>]*class=["'][^"']*\bimg_list\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i)
+  const ulAttMatch = scope.match(/<ul\b[^>]*class=["'][^"']*\battnm\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i)
   const pattlHtml = extractBalancedTagInner(scope, /<div\b[^>]*class=["'][^"']*\bpattl\b[^"']*["'][^>]*>/i, "div")
-  const attachImgHtml = [ulImgMatch?.[1] || "", pattlHtml].filter(Boolean).join("\n")
+  const attachImgHtml = [ulImgMatch?.[1] || "", ulAttMatch?.[1] || "", pattlHtml].filter(Boolean).join("\n")
 
   const combinedHtml = attachImgHtml ? `${msgHtml}\n${attachImgHtml}` : msgHtml
   const blocks = parseMainPostBlocks(combinedHtml, origin)
