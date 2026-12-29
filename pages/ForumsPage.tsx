@@ -6,6 +6,7 @@ import {
   Navigation,
   NavigationLink,
   NavigationStack,
+  ProgressView,
   Section,
   Spacer,
   Text,
@@ -15,7 +16,9 @@ import {
   useState,
 } from "scripting"
 import {
-  PRESET_CATEGORIES,
+  addCustomCategory,
+  discoverCategories,
+  getCategories,
   getFetchMode,
   getForumCharset,
   getForumCookie,
@@ -24,15 +27,20 @@ import {
   setForumCharset,
   setForumCookie,
 } from "../services/discuz"
+import type { ForumCategory } from "../types/forum"
 import { ThreadListPage } from "./ThreadListPage"
 
 export function ForumsPage() {
   const dismiss = Navigation.useDismiss()
+  const [categories, setCategories] = useState<ForumCategory[]>(getCategories())
   const [cookieInput, setCookieInput] = useState(getForumCookie())
   const [useWebView, setUseWebView] = useState(getFetchMode() === "webview")
   const [useGbk, setUseGbk] = useState(getForumCharset() === "gbk")
   const [showSettings, setShowSettings] = useState(false)
-  const [authMsg, setAuthMsg] = useState("")
+  const [newCatName, setNewCatName] = useState("")
+  const [newCatUrl, setNewCatUrl] = useState("")
+  const [discovering, setDiscovering] = useState(false)
+  const [statusMsg, setStatusMsg] = useState("")
 
   const handleSaveConfig = () => {
     setForumCookie(cookieInput)
@@ -41,16 +49,43 @@ export function ForumsPage() {
     setShowSettings(false)
   }
 
-  const handleOpenWebAuth = async () => {
-    setAuthMsg("")
+  const handleAddCategory = () => {
+    setStatusMsg("")
     try {
-      const capturedCookie = await openAuthWebView(PRESET_CATEGORIES[0].url)
+      const next = addCustomCategory(newCatName, newCatUrl)
+      setCategories(next)
+      setNewCatName("")
+      setNewCatUrl("")
+      setStatusMsg("已添加分类到主页")
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleDiscoverCategories = async () => {
+    setDiscovering(true)
+    setStatusMsg("")
+    try {
+      const next = await discoverCategories()
+      setCategories(next)
+      setStatusMsg(`已同步分类，共 ${next.length} 个`)
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : String(err))
+    } finally {
+      setDiscovering(false)
+    }
+  }
+
+  const handleOpenWebAuth = async () => {
+    setStatusMsg("")
+    try {
+      const capturedCookie = await openAuthWebView(categories[0]?.url)
       if (capturedCookie) {
         setCookieInput(capturedCookie)
       }
-      setAuthMsg("网页认证完成，请点击分类进入浏览")
+      setStatusMsg("网页认证完成，可点击分类或「同步分类」")
     } catch (err) {
-      setAuthMsg(err instanceof Error ? err.message : String(err))
+      setStatusMsg(err instanceof Error ? err.message : String(err))
     }
   }
 
@@ -63,13 +98,14 @@ export function ForumsPage() {
         toolbar={{
           cancellationAction: <Button title="关闭" action={() => dismiss()} />,
           topBarTrailing: [
+            <Button title="同步分类" action={handleDiscoverCategories} />,
             <Button title="网页认证" action={handleOpenWebAuth} />,
             <Button title={showSettings ? "收起" : "设置"} action={() => setShowSettings(!showSettings)} />,
           ],
         }}
       >
         {showSettings ? (
-          <Section header={<Text>抓取设置</Text>}>
+          <Section header={<Text>抓取设置与添加分类</Text>}>
             <Toggle
               title="WebView 抓取（自动带全部 Cookie）"
               value={useWebView}
@@ -86,20 +122,43 @@ export function ForumsPage() {
               value={useGbk}
               onChanged={setUseGbk}
             />
-            <Button title="保存设置" action={handleSaveConfig} />
+            <Button title="保存抓取设置" action={handleSaveConfig} />
+
+            <TextField
+              title="新分类名称"
+              prompt="例如：高清原创"
+              value={newCatName}
+              onChanged={setNewCatName}
+            />
+            <TextField
+              title="新分类网址"
+              prompt="https://www.sehuatang.net/forum.php?mod=forumdisplay&fid=..."
+              value={newCatUrl}
+              onChanged={setNewCatUrl}
+            />
+            <Button title="添加到主页" action={handleAddCategory} />
           </Section>
         ) : null}
 
-        {authMsg ? (
+        {discovering ? (
+          <Section>
+            <HStack spacing={10}>
+              <ProgressView />
+              <Text foregroundStyle="secondary">正在从论坛同步分类...</Text>
+            </HStack>
+          </Section>
+        ) : null}
+
+        {statusMsg ? (
           <Section>
             <Text font="caption" foregroundStyle="secondary">
-              {authMsg}
+              {statusMsg}
             </Text>
           </Section>
         ) : null}
 
         <Section header={<Text>分类列表</Text>}>
-          {PRESET_CATEGORIES.map((category) => (
+          {categories.map((category) => (
             <NavigationLink
               key={category.id}
               destination={<ThreadListPage category={category} />}

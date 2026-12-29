@@ -8,19 +8,20 @@ import type {
 const STORAGE_CHARSET_KEY = "discuz_charset"
 const STORAGE_COOKIE_KEY = "discuz_cookie"
 const STORAGE_FETCH_MODE_KEY = "discuz_fetch_mode"
+const STORAGE_CATEGORIES_KEY = "discuz_categories"
 const memoryStore = new Map<string, string>()
 
 export type FetchMode = "webview" | "fetch"
 
 /**
- * 预设分类列表：后续新增分类直接在此追加即可
+ * 默认预设分类
  */
 export const PRESET_CATEGORIES: ForumCategory[] = [
   {
     id: "95",
     name: "综合讨论区",
     url: "https://www.sehuatang.net/forum.php?mod=forumdisplay&fid=95&mobile=2",
-    description: "fid=95 触屏版",
+    description: "fid=95",
   },
 ]
 
@@ -80,6 +81,88 @@ export function getFetchMode(): FetchMode {
 
 export function setFetchMode(mode: FetchMode): void {
   setStorageValue(STORAGE_FETCH_MODE_KEY, mode)
+}
+
+export function getCategories(): ForumCategory[] {
+  const raw = getStorageValue(STORAGE_CATEGORIES_KEY)
+  if (!raw) return PRESET_CATEGORIES
+  try {
+    const parsed = JSON.parse(raw) as ForumCategory[]
+    return Array.isArray(parsed) && parsed.length > 0 ? parsed : PRESET_CATEGORIES
+  } catch {
+    return PRESET_CATEGORIES
+  }
+}
+
+export function saveCategories(list: ForumCategory[]): void {
+  setStorageValue(STORAGE_CATEGORIES_KEY, JSON.stringify(list))
+}
+
+export function addCustomCategory(name: string, url: string): ForumCategory[] {
+  const trimmedName = name.trim()
+  const trimmedUrl = url.trim()
+  if (!trimmedName || !trimmedUrl) {
+    throw new Error("请输入分类名称和网址")
+  }
+  const fidMatch = trimmedUrl.match(/(?:fid=|forum-)(\d+)/i)
+  const id = fidMatch ? fidMatch[1] : `custom_${Date.now()}`
+  const current = getCategories()
+  const exists = current.some((c) => c.url === trimmedUrl || c.id === id)
+  const next = exists
+    ? current.map((c) => (c.url === trimmedUrl || c.id === id ? { ...c, name: trimmedName, url: trimmedUrl } : c))
+    : [...current, { id, name: trimmedName, url: trimmedUrl, description: fidMatch ? `fid=${id}` : "自定义分类" }]
+  saveCategories(next)
+  return next
+}
+
+/**
+ * 利用当前已登录会话抓取首页，自动发现更多真实分类并合并到主页
+ */
+export async function discoverCategories(): Promise<ForumCategory[]> {
+  const baseUrl = getForumBaseUrl()
+  let html = await fetchHtml(`${baseUrl}/forum.php?mobile=2`)
+  const discovered: ForumCategory[] = []
+  const seen = new Set<string>()
+  const regex =
+    /href=["'][^"']*(?:forum\.php\?mod=forumdisplay&(?:amp;)?fid=|forum-)(\d+)(?:-\d+\.html)?[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi
+
+  const parseFrom = (sourceHtml: string) => {
+    let match: RegExpExecArray | null
+    while ((match = regex.exec(sourceHtml)) !== null) {
+      const id = match[1]
+      const name = stripTags(match[2]).split("\n")[0]?.trim() || ""
+      if (!id || !name || seen.has(id) || /^\d+$/.test(name)) continue
+      seen.add(id)
+      discovered.push({
+        id,
+        name,
+        url: `${baseUrl}/forum.php?mod=forumdisplay&fid=${id}&mobile=2`,
+        description: `fid=${id}`,
+      })
+    }
+  }
+
+  parseFrom(html)
+  if (discovered.length === 0) {
+    html = await fetchHtml(`${baseUrl}/forum.php`)
+    parseFrom(html)
+  }
+
+  if (discovered.length === 0) {
+    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
+    const pageTitle = titleMatch ? stripTags(titleMatch[1]) : "未知标题"
+    throw new Error(`未发现更多分类（页面标题: ${pageTitle}）`)
+  }
+
+  const current = getCategories()
+  const mergedMap = new Map<string, ForumCategory>()
+  for (const item of current) mergedMap.set(item.id, item)
+  for (const item of discovered) {
+    if (!mergedMap.has(item.id)) mergedMap.set(item.id, item)
+  }
+  const merged = Array.from(mergedMap.values())
+  saveCategories(merged)
+  return merged
 }
 
 interface WebViewControllerLike {
@@ -261,8 +344,11 @@ export async function fetchCategoryThreads(
   const html = await fetchHtml(targetUrl)
 
   const listScope =
-    extractBalancedTagInner(html, /<div\b[^>]*class=["'][^"']*\bthreadlist\b[^"']*["'][^>]*>/i, "div") ||
+    extractBalancedTagInner(html, /<div\b[^>]*(?:class|id)=["'][^"']*\bthreadlist\b[^"']*["'][^>]*>/i, "div") ||
     html
+      .replace(/<header[\s\S]*?<\/header>/gi, "")
+      .replace(/<nav[\s\S]*?<\/nav>/gi, "")
+      .replace(/<footer[\s\S]*?<\/footer>/gi, "")
 
   const threads: ThreadSummary[] = []
   const seen = new Set<string>()
@@ -280,10 +366,7 @@ export async function fetchCategoryThreads(
 
     const tid = linkMatch[2]
     const title = stripTags(linkMatch[3]).replace(/\s+/g, " ").trim()
-    if (!tid || !title || seen.has(tid)) continue
-
-    // 跳过仅包含翻页数字的链接
-    if (/^\d+$/.test(title)) continue
+    if (!tid || !title || seen.has(tid) || /^\d+$/.test(title)) continue
 
     const byMatch = block.match(/<span\b[^>]*class=["'][^"']*\bby\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
     const citeMatch = block.match(/<cite>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
@@ -304,10 +387,29 @@ export async function fetchCategoryThreads(
     })
   }
 
+  // 2. 兜底：若列表非 <li> 结构（如 <div>/<tr> 卡片），直接提取帖子链接
+  if (threads.length === 0) {
+    const linkRegex = new RegExp(hrefPattern.source, "gi")
+    let match: RegExpExecArray | null
+    while ((match = linkRegex.exec(listScope)) !== null) {
+      const tid = match[2]
+      const title = stripTags(match[3]).replace(/\s+/g, " ").trim()
+      if (!tid || !title || seen.has(tid) || /^\d+$/.test(title) || title.length < 2) continue
+      seen.add(tid)
+      threads.push({
+        tid,
+        title,
+        url: resolveUrl(match[1], origin),
+        author: "论坛用户",
+        time: "",
+      })
+    }
+  }
+
   if (threads.length === 0) {
     const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
     const pageTitle = titleMatch ? stripTags(titleMatch[1]) : "未知标题"
-    throw new Error(`未提取到帖子列表（页面标题: ${pageTitle}），请确认已通过「网页认证」`)
+    throw new Error(`未提取到帖子列表（页面标题: ${pageTitle}，HTML长度: ${html.length}）`)
   }
 
   const hasNextPage =
@@ -410,7 +512,8 @@ export async function fetchThreadMainPost(
   const msgHtml =
     extractBalancedTagInner(scope, /<div\b[^>]*class=["'][^"']*\bmessage\b[^"']*["'][^>]*>/i, "div") ||
     extractBalancedTagInner(scope, /<div\b[^>]*id=["']postmessage_\d+["'][^>]*>/i, "div") ||
-    extractBalancedTagInner(scope, /<td\b[^>]*class=["'][^"']*\bt_f\b[^"']*["'][^>]*>/i, "td")
+    extractBalancedTagInner(scope, /<td\b[^>]*class=["'][^"']*\bt_f\b[^"']*["'][^>]*>/i, "td") ||
+    extractBalancedTagInner(scope, /<div\b[^>]*class=["'][^"']*\bt_fsz\b[^"']*["'][^>]*>/i, "div")
 
   if (!msgHtml) {
     throw new Error(`未找到主楼正文容器（页面标题: ${pageTitle}）`)
