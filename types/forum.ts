@@ -1,5 +1,6 @@
 export interface ForumCategory {
   id: string
+  fid?: string
   name: string
   url: string
   icon?: string

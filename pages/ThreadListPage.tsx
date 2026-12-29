@@ -28,6 +28,11 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
   const [hasNextPage, setHasNextPage] = useState(false)
 
   const loadThreads = async (targetPage: number, append = false) => {
+    if (!category.url) {
+      setLoading(false)
+      setError("该分类尚未设置 FID，请返回主页底部「分类管理」中点编辑并填入数字 FID")
+      return
+    }
     if (append) {
       if (loadingMore) return
       setLoadingMore(true)

@@ -64,7 +64,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
     setMsg("")
     setEditingId(item.id)
     setNameInput(item.name)
-    setFidInput(item.id)
+    setFidInput(item.fid || (/^\d+$/.test(item.id) ? item.id : ""))
     setGroupInput(item.group || "")
     setSelectedIcon(item.icon || "folder.fill")
   }
@@ -84,7 +84,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
     setCategories(next)
     onCategoriesChange(next)
     resetForm()
-    setMsg("已重置为仅保留综合讨论区")
+    setMsg("已恢复默认菜单")
   }
 
   const handleMove = (id: string, direction: "up" | "down") => {
@@ -168,7 +168,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
                 {item.name}
               </Text>
               <Text font="caption" foregroundStyle="secondary">
-                {item.group || "默认分组"} · FID: {item.id}
+                {item.group || "默认分组"} · FID: {item.fid || (/^\d+$/.test(item.id) ? item.id : "未设置")}
               </Text>
             </VStack>
             <Spacer />
@@ -187,7 +187,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
           </HStack>
         ))}
         <Button
-          title="恢复默认（仅保留综合讨论区）"
+          title="恢复默认菜单"
           foregroundStyle="red"
           action={handleResetDefault}
         />
