@@ -50,9 +50,13 @@ export async function downloadImageToTemp(url: string): Promise<string> {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   }
   const baseUrl = getForumBaseUrl()
+  const baseHost = baseUrl.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase()
+  const targetHost = url.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase()
   if (baseUrl) headers.Referer = `${baseUrl}/`
   const cookie = getForumCookie()
-  if (cookie) headers.Cookie = cookie
+  if (cookie && baseHost && targetHost === baseHost) {
+    headers.Cookie = cookie
+  }
 
   const response = await fetch(url, { headers })
   if (!response.ok) {
@@ -106,7 +110,13 @@ function guessAttachmentName(url: string, suggestedName?: string, disposition?: 
     if (/\.[a-z0-9]{1,8}$/i.test(clean)) return clean
   }
   const urlPath = url.split("?")[0]
-  const lastSeg = urlPath.split("/").pop() || ""
+  const rawLastSeg = urlPath.split("/").pop() || ""
+  let lastSeg = rawLastSeg
+  try {
+    lastSeg = decodeURIComponent(rawLastSeg)
+  } catch {
+    lastSeg = rawLastSeg
+  }
   if (/\.[a-z0-9]{1,8}$/i.test(lastSeg)) {
     return sanitizeFileName(lastSeg)
   }
@@ -237,9 +247,13 @@ export async function downloadAttachmentToTemp(
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
   }
   const baseUrl = getForumBaseUrl()
+  const baseHost = baseUrl.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase()
+  const targetHost = url.replace(/^https?:\/\//i, "").split("/")[0].toLowerCase()
   if (baseUrl) headers.Referer = `${baseUrl}/`
   const cookie = getForumCookie()
-  if (cookie) headers.Cookie = cookie
+  if (cookie && baseHost && targetHost === baseHost) {
+    headers.Cookie = cookie
+  }
 
   let rawData: unknown = null
   let disposition: string | null = null
