@@ -21,8 +21,23 @@ export const PRESET_CATEGORIES: ForumCategory[] = [
     id: "95",
     name: "综合讨论区",
     url: "https://www.sehuatang.net/forum.php?mod=forumdisplay&fid=95&mobile=2",
-    description: "fid=95",
+    icon: "folder.fill",
   },
+]
+
+export const CATEGORY_ICON_OPTIONS = [
+  "folder.fill",
+  "bubble.left.and.bubble.right.fill",
+  "flame.fill",
+  "star.fill",
+  "photo.fill",
+  "film.fill",
+  "doc.text.fill",
+  "sparkles",
+  "heart.fill",
+  "bookmark.fill",
+  "globe",
+  "tray.full.fill",
 ]
 
 interface GlobalStorageLike {
@@ -88,7 +103,7 @@ export function getCategories(): ForumCategory[] {
   if (!raw) return PRESET_CATEGORIES
   try {
     const parsed = JSON.parse(raw) as ForumCategory[]
-    return Array.isArray(parsed) && parsed.length > 0 ? parsed : PRESET_CATEGORIES
+    return Array.isArray(parsed) ? parsed : PRESET_CATEGORIES
   } catch {
     return PRESET_CATEGORIES
   }
@@ -98,19 +113,49 @@ export function saveCategories(list: ForumCategory[]): void {
   setStorageValue(STORAGE_CATEGORIES_KEY, JSON.stringify(list))
 }
 
-export function addCustomCategory(name: string, url: string): ForumCategory[] {
-  const trimmedName = name.trim()
-  const trimmedUrl = url.trim()
-  if (!trimmedName || !trimmedUrl) {
-    throw new Error("请输入分类名称和网址")
-  }
-  const fidMatch = trimmedUrl.match(/(?:fid=|forum-)(\d+)/i)
-  const id = fidMatch ? fidMatch[1] : `custom_${Date.now()}`
+export function buildCategoryUrl(fid: string): string {
+  return `${getForumBaseUrl()}/forum.php?mod=forumdisplay&fid=${encodeURIComponent(fid)}&mobile=2`
+}
+
+export function upsertCategory(params: {
+  editingId?: string
+  name: string
+  fid: string
+  icon?: string
+}): ForumCategory[] {
+  const name = params.name.trim()
+  const fid = params.fid.trim()
+  const icon = (params.icon || "folder.fill").trim()
+
+  if (!name) throw new Error("请输入分类名称")
+  if (!/^\d+$/.test(fid)) throw new Error("FID 必须是数字")
+
   const current = getCategories()
-  const exists = current.some((c) => c.url === trimmedUrl || c.id === id)
-  const next = exists
-    ? current.map((c) => (c.url === trimmedUrl || c.id === id ? { ...c, name: trimmedName, url: trimmedUrl } : c))
-    : [...current, { id, name: trimmedName, url: trimmedUrl, description: fidMatch ? `fid=${id}` : "自定义分类" }]
+  const nextItem: ForumCategory = {
+    id: fid,
+    name,
+    url: buildCategoryUrl(fid),
+    icon,
+  }
+
+  let next: ForumCategory[]
+  if (params.editingId) {
+    next = current
+      .filter((c) => c.id === params.editingId || c.id !== fid)
+      .map((c) => (c.id === params.editingId ? nextItem : c))
+  } else {
+    const exists = current.some((c) => c.id === fid)
+    next = exists
+      ? current.map((c) => (c.id === fid ? nextItem : c))
+      : [...current, nextItem]
+  }
+
+  saveCategories(next)
+  return next
+}
+
+export function deleteCategory(id: string): ForumCategory[] {
+  const next = getCategories().filter((c) => c.id !== id)
   saveCategories(next)
   return next
 }

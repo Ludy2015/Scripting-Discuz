@@ -11,11 +11,9 @@ import {
   Text,
   TextField,
   Toggle,
-  VStack,
   useState,
 } from "scripting"
 import {
-  addCustomCategory,
   getCategories,
   getFetchMode,
   getForumCharset,
@@ -26,6 +24,7 @@ import {
   setForumCookie,
 } from "../services/discuz"
 import type { ForumCategory } from "../types/forum"
+import { CategoryManagePage } from "./CategoryManagePage"
 import { ThreadListPage } from "./ThreadListPage"
 
 export function ForumsPage() {
@@ -35,8 +34,6 @@ export function ForumsPage() {
   const [useWebView, setUseWebView] = useState(getFetchMode() === "webview")
   const [useGbk, setUseGbk] = useState(getForumCharset() === "gbk")
   const [showSettings, setShowSettings] = useState(false)
-  const [newCatName, setNewCatName] = useState("")
-  const [newCatUrl, setNewCatUrl] = useState("")
   const [statusMsg, setStatusMsg] = useState("")
 
   const handleSaveConfig = () => {
@@ -44,19 +41,6 @@ export function ForumsPage() {
     setFetchMode(useWebView ? "webview" : "fetch")
     setForumCharset(useGbk ? "gbk" : "utf-8")
     setShowSettings(false)
-  }
-
-  const handleAddCategory = () => {
-    setStatusMsg("")
-    try {
-      const next = addCustomCategory(newCatName, newCatUrl)
-      setCategories(next)
-      setNewCatName("")
-      setNewCatUrl("")
-      setStatusMsg("已添加分类到主页")
-    } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : String(err))
-    }
   }
 
   const handleOpenWebAuth = async () => {
@@ -87,7 +71,7 @@ export function ForumsPage() {
         }}
       >
         {showSettings ? (
-          <Section header={<Text>抓取设置与添加分类</Text>}>
+          <Section header={<Text>抓取设置</Text>}>
             <Toggle
               title="WebView 抓取（自动带全部 Cookie）"
               value={useWebView}
@@ -105,20 +89,6 @@ export function ForumsPage() {
               onChanged={setUseGbk}
             />
             <Button title="保存抓取设置" action={handleSaveConfig} />
-
-            <TextField
-              title="新分类名称"
-              prompt="例如：高清原创"
-              value={newCatName}
-              onChanged={setNewCatName}
-            />
-            <TextField
-              title="新分类网址"
-              prompt="https://www.sehuatang.net/forum.php?mod=forumdisplay&fid=..."
-              value={newCatUrl}
-              onChanged={setNewCatUrl}
-            />
-            <Button title="添加到主页" action={handleAddCategory} />
           </Section>
         ) : null}
 
@@ -137,21 +107,28 @@ export function ForumsPage() {
               destination={<ThreadListPage category={category} />}
             >
               <HStack spacing={10}>
-                <Image systemName="folder.fill" foregroundStyle="systemBlue" />
-                <VStack alignment="leading" spacing={2}>
-                  <Text font="headline" foregroundStyle="primary">
-                    {category.name}
-                  </Text>
-                  {category.description ? (
-                    <Text font="caption" foregroundStyle="secondary">
-                      {category.description}
-                    </Text>
-                  ) : null}
-                </VStack>
+                <Image systemName={category.icon || "folder.fill"} foregroundStyle="systemBlue" />
+                <Text font="headline" foregroundStyle="primary">
+                  {category.name}
+                </Text>
                 <Spacer />
               </HStack>
             </NavigationLink>
           ))}
+        </Section>
+
+        <Section>
+          <NavigationLink
+            destination={<CategoryManagePage onCategoriesChange={setCategories} />}
+          >
+            <HStack spacing={10}>
+              <Image systemName="slider.horizontal.3" foregroundStyle="systemBlue" />
+              <Text font="body" foregroundStyle="systemBlue">
+                分类管理（增删改）
+              </Text>
+              <Spacer />
+            </HStack>
+          </NavigationLink>
         </Section>
       </List>
     </NavigationStack>

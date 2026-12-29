@@ -2,7 +2,7 @@ export interface ForumCategory {
   id: string
   name: string
   url: string
-  description?: string
+  icon?: string
 }
 
 export interface ThreadSummary {
