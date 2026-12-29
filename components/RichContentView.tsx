@@ -82,15 +82,19 @@ function AttachmentLinkBlock({ text, url }: { text: string; url: string }) {
     setDownloading(true)
     setStatus("")
     try {
-      const filePath = await downloadAttachmentToTemp(url, text)
+      const result = await downloadAttachmentToTemp(url, text)
+      if (result.openedInBrowser) {
+        setStatus("已在内置浏览器打开")
+        return
+      }
       const shareSheet = (globalThis as Record<string, unknown>).ShareSheet as
         | { present?: (items: unknown[]) => Promise<boolean> }
         | undefined
-      if (shareSheet && typeof shareSheet.present === "function") {
-        await shareSheet.present([filePath])
+      if (result.filePath && shareSheet && typeof shareSheet.present === "function") {
+        await shareSheet.present([result.filePath])
         setStatus("已导出文件")
-      } else {
-        setStatus(`已缓存到: ${filePath}`)
+      } else if (result.filePath) {
+        setStatus(`已缓存到: ${result.filePath}`)
       }
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err))

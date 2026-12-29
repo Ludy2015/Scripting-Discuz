@@ -117,7 +117,19 @@ function guessAttachmentName(url: string, suggestedName?: string, disposition?: 
 interface WebViewDownloadController {
   loadURL: (url: string) => Promise<boolean>
   callAsyncJavaScript: <T = unknown>(script: string, args?: Record<string, unknown>) => Promise<T>
+  present: (options?: { fullscreen?: boolean; navigationTitle?: string }) => Promise<void>
   dispose: () => void
+}
+
+function normalizeDownloadUrl(rawUrl: string): string {
+  const baseUrl = getForumBaseUrl()
+  if (/^http:\/\//i.test(rawUrl) && baseUrl.startsWith("https://")) {
+    const baseHost = baseUrl.replace(/^https?:\/\//i, "").split("/")[0]
+    if (rawUrl.toLowerCase().includes(baseHost.toLowerCase())) {
+      return rawUrl.replace(/^http:\/\//i, "https://")
+    }
+  }
+  return rawUrl
 }
 
 async function downloadViaWebView(
@@ -140,9 +152,12 @@ async function downloadViaWebView(
       status: number
       base64?: string
       disposition?: string | null
+      contentType?: string
     }>(
       `const res = await fetch(targetUrl, { credentials: "include" });
       if (!res.ok) return { ok: false, status: res.status };
+      const ct = res.headers.get("content-type") || "";
+      if (ct.includes("text/html")) return { ok: false, status: res.status, contentType: ct };
       const buf = await res.arrayBuffer();
       const bytes = new Uint8Array(buf);
       let bin = "";
@@ -160,22 +175,54 @@ async function downloadViaWebView(
     )
 
     if (!result?.ok || !result.base64) {
-      throw new Error(`WebView 下载失败 (HTTP ${result?.status ?? "未知"})`)
+      return null
     }
     const rawData = dataApi.fromBase64String(result.base64)
-    if (!rawData) {
-      throw new Error("Base64 转换 Scripting Data 失败")
-    }
+    if (!rawData) return null
     return { rawData, disposition: result.disposition || null }
+  } catch {
+    return null
   } finally {
     controller.dispose()
   }
 }
 
+export async function openAttachmentInBrowser(url: string, title?: string): Promise<void> {
+  const target = normalizeDownloadUrl(url)
+  const Ctor = (globalThis as Record<string, unknown>).WebViewController as
+    | (new () => WebViewDownloadController)
+    | undefined
+  if (typeof Ctor === "function") {
+    const controller = new Ctor()
+    try {
+      await controller.loadURL(target)
+      await controller.present({
+        fullscreen: true,
+        navigationTitle: title || "文件下载",
+      })
+      return
+    } finally {
+      controller.dispose()
+    }
+  }
+  const safari = (globalThis as Record<string, unknown>).Safari as
+    | { present?: (u: string) => Promise<void> }
+    | undefined
+  if (safari && typeof safari.present === "function") {
+    await safari.present(target)
+    return
+  }
+  throw new Error("无法打开内置浏览器")
+}
+
 /**
- * 下载帖子附件/文件到临时目录并返回本地文件路径（支持 fetch 与 WebView 会话兜底）
+ * 下载帖子附件/文件：优先原生 fetch，再试 WebView 同源下载；跨域/网盘页返回 openedInBrowser
  */
-export async function downloadAttachmentToTemp(url: string, suggestedName?: string): Promise<string> {
+export async function downloadAttachmentToTemp(
+  rawUrl: string,
+  suggestedName?: string
+): Promise<{ filePath?: string; openedInBrowser?: boolean }> {
+  const url = normalizeDownloadUrl(rawUrl)
   const fm = (globalThis as Record<string, unknown>).FileManager as GlobalFileManagerLike | undefined
   const dataApi = (globalThis as Record<string, unknown>).Data as
     | (GlobalDataLike & { fromBase64String?: (b64: string) => unknown })
@@ -211,21 +258,25 @@ export async function downloadAttachmentToTemp(url: string, suggestedName?: stri
       disposition = response.headers.get("content-disposition")
     }
   } catch {
-    // 忽略 fetch 失败，尝试 WebView 会话兜底
+    // 忽略 fetch 失败，尝试 WebView 或浏览器接管
   }
 
   if (!rawData) {
     const wvResult = await downloadViaWebView(url, dataApi)
-    if (!wvResult) {
-      throw new Error("下载失败（可能需要登录后在 WebView 会话中下载）")
+    if (wvResult) {
+      rawData = wvResult.rawData
+      disposition = wvResult.disposition
     }
-    rawData = wvResult.rawData
-    disposition = wvResult.disposition
+  }
+
+  if (!rawData) {
+    await openAttachmentInBrowser(url, suggestedName)
+    return { openedInBrowser: true }
   }
 
   const fileName = guessAttachmentName(url, suggestedName, disposition)
   const dir = fm.temporaryDirectory.replace(/\/+$/, "")
   const filePath = `${dir}/${fileName}`
   await fm.writeAsData(filePath, rawData)
-  return filePath
+  return { filePath }
 }
