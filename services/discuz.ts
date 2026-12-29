@@ -8,7 +8,10 @@ import type {
 const STORAGE_BASE_URL_KEY = "discuz_base_url"
 const STORAGE_CHARSET_KEY = "discuz_charset"
 const STORAGE_COOKIE_KEY = "discuz_cookie"
+const STORAGE_FETCH_MODE_KEY = "discuz_fetch_mode"
 const memoryStore = new Map<string, string>()
+
+export type FetchMode = "webview" | "fetch"
 
 interface GlobalStorageLike {
   get?: <T = unknown>(key: string) => T | null | undefined
@@ -69,10 +72,94 @@ export function setForumCookie(cookie: string): void {
   setStorageValue(STORAGE_COOKIE_KEY, cookie.trim())
 }
 
+export function getFetchMode(): FetchMode {
+  const saved = getStorageValue(STORAGE_FETCH_MODE_KEY)
+  return saved === "fetch" ? "fetch" : "webview"
+}
+
+export function setFetchMode(mode: FetchMode): void {
+  setStorageValue(STORAGE_FETCH_MODE_KEY, mode)
+}
+
+interface WebViewControllerLike {
+  loadURL: (url: string) => Promise<boolean>
+  evaluateJavaScript: <T = unknown>(script: string) => Promise<T | null | undefined>
+  present: (options?: { fullscreen?: boolean; navigationTitle?: string }) => Promise<void>
+  dispose: () => void
+}
+
+type WebViewControllerCtor = new () => WebViewControllerLike
+
+function getWebViewControllerCtor(): WebViewControllerCtor | null {
+  const ctor = (globalThis as Record<string, unknown>).WebViewController as
+    | WebViewControllerCtor
+    | undefined
+  return typeof ctor === "function" ? ctor : null
+}
+
 /**
- * 抓取页面 HTML，支持 UTF-8 与 GBK 解码，并自动携带 Referer 与 Cookie
+ * 打开内置 WebView 让用户完成年龄确认/登录，共享持久化 Cookie 容器
+ */
+export async function openAuthWebView(): Promise<string> {
+  const baseUrl = getForumBaseUrl()
+  if (!baseUrl) {
+    throw new Error("请先在设置中填写论坛地址")
+  }
+  const Ctor = getWebViewControllerCtor()
+  if (!Ctor) {
+    throw new Error("当前运行环境不支持 WebViewController")
+  }
+
+  const controller = new Ctor()
+  try {
+    await controller.loadURL(`${baseUrl}/forum.php`)
+    await controller.present({
+      fullscreen: true,
+      navigationTitle: "网页认证（完成后点关闭）",
+    })
+    const docCookie = await controller.evaluateJavaScript<string>("return document.cookie || ''")
+    if (typeof docCookie === "string" && docCookie.trim()) {
+      setForumCookie(docCookie.trim())
+      return docCookie.trim()
+    }
+    return ""
+  } finally {
+    controller.dispose()
+  }
+}
+
+async function fetchHtmlViaWebView(url: string): Promise<string> {
+  const Ctor = getWebViewControllerCtor()
+  if (!Ctor) {
+    throw new Error("当前运行环境不支持 WebViewController，请在设置中关闭 WebView 模式")
+  }
+
+  const controller = new Ctor()
+  try {
+    const loaded = await controller.loadURL(url)
+    if (!loaded) {
+      throw new Error(`WebView 加载页面失败: ${url}`)
+    }
+    const html = await controller.evaluateJavaScript<string>(
+      "return document.documentElement ? document.documentElement.outerHTML : ''"
+    )
+    if (!html) {
+      throw new Error("WebView 未能提取到页面 HTML")
+    }
+    return html
+  } finally {
+    controller.dispose()
+  }
+}
+
+/**
+ * 抓取页面 HTML：默认使用 WebViewController（自动共享全部 Cookie），可选回退 fetch 模式
  */
 export async function fetchHtml(url: string): Promise<string> {
+  if (getFetchMode() === "webview") {
+    return await fetchHtmlViaWebView(url)
+  }
+
   const headers: Record<string, string> = {
     "User-Agent":
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
@@ -207,13 +294,7 @@ const DEMO_THREADS: Record<string, ThreadSummary[]> = {
   ],
 }
 
-export async function fetchForums(): Promise<{ forums: ForumSection[]; isDemo: boolean }> {
-  const baseUrl = getForumBaseUrl()
-  if (!baseUrl) {
-    return { forums: DEMO_FORUMS, isDemo: true }
-  }
-
-  const html = await fetchHtml(`${baseUrl}/forum.php?mobile=2`)
+function extractForumsFromHtml(html: string): ForumSection[] {
   const forums: ForumSection[] = []
   const forumRegex =
     /href=["'][^"']*(?:forum\.php\?mod=forumdisplay&(?:amp;)?fid=|forum-)(\d+)(?:-\d+\.html)?[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi
@@ -227,11 +308,28 @@ export async function fetchForums(): Promise<{ forums: ForumSection[]; isDemo: b
     seen.add(fid)
     forums.push({ fid, name })
   }
+  return forums
+}
+
+export async function fetchForums(): Promise<{ forums: ForumSection[]; isDemo: boolean }> {
+  const baseUrl = getForumBaseUrl()
+  if (!baseUrl) {
+    return { forums: DEMO_FORUMS, isDemo: true }
+  }
+
+  let html = await fetchHtml(`${baseUrl}/forum.php?mobile=2`)
+  let forums = extractForumsFromHtml(html)
+
+  // 若触屏版未解析出版块，自动回退抓取默认首页
+  if (forums.length === 0) {
+    html = await fetchHtml(`${baseUrl}/forum.php`)
+    forums = extractForumsFromHtml(html)
+  }
 
   if (forums.length === 0) {
     const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
     const pageTitle = titleMatch ? stripTags(titleMatch[1]) : "未知标题"
-    throw new Error(`未解析出版块（页面标题: ${pageTitle}），请检查是否需要 Cookie/年龄确认或适配站点模板`)
+    throw new Error(`未解析出版块（页面标题: ${pageTitle}），请先点「网页认证」完成确认/登录`)
   }
 
   return { forums, isDemo: false }

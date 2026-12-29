@@ -18,9 +18,12 @@ import {
 } from "scripting"
 import {
   fetchForums,
+  getFetchMode,
   getForumBaseUrl,
   getForumCharset,
   getForumCookie,
+  openAuthWebView,
+  setFetchMode,
   setForumBaseUrl,
   setForumCharset,
   setForumCookie,
@@ -32,6 +35,7 @@ export function ForumsPage() {
   const dismiss = Navigation.useDismiss()
   const [baseUrlInput, setBaseUrlInput] = useState(getForumBaseUrl())
   const [cookieInput, setCookieInput] = useState(getForumCookie())
+  const [useWebView, setUseWebView] = useState(getFetchMode() === "webview")
   const [useGbk, setUseGbk] = useState(getForumCharset() === "gbk")
   const [showSettings, setShowSettings] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -60,9 +64,24 @@ export function ForumsPage() {
   const handleSaveConfig = async () => {
     setForumBaseUrl(baseUrlInput)
     setForumCookie(cookieInput)
+    setFetchMode(useWebView ? "webview" : "fetch")
     setForumCharset(useGbk ? "gbk" : "utf-8")
     setShowSettings(false)
     await loadForums()
+  }
+
+  const handleOpenWebAuth = async () => {
+    setForumBaseUrl(baseUrlInput)
+    setError("")
+    try {
+      const capturedCookie = await openAuthWebView()
+      if (capturedCookie) {
+        setCookieInput(capturedCookie)
+      }
+      await loadForums()
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
   }
 
   return (
@@ -74,7 +93,8 @@ export function ForumsPage() {
         toolbar={{
           cancellationAction: <Button title="关闭" action={() => dismiss()} />,
           topBarTrailing: [
-            <Button title={showSettings ? "收起设置" : "设置"} action={() => setShowSettings(!showSettings)} />,
+            <Button title="网页认证" action={handleOpenWebAuth} />,
+            <Button title={showSettings ? "收起" : "设置"} action={() => setShowSettings(!showSettings)} />,
             <Button title="刷新" action={() => loadForums()} />,
           ],
         }}
@@ -87,18 +107,27 @@ export function ForumsPage() {
               value={baseUrlInput}
               onChanged={setBaseUrlInput}
             />
+            <Toggle
+              title="WebView 抓取（自动带全部 Cookie）"
+              value={useWebView}
+              onChanged={setUseWebView}
+            />
             <TextField
-              title="Cookie (可选)"
-              prompt="需要登录或年龄确认时填写"
+              title="Cookie (fetch 模式可选)"
+              prompt="需要手动指定时填写"
               value={cookieInput}
               onChanged={setCookieInput}
             />
             <Toggle
-              title="使用 GBK 编码"
+              title="使用 GBK 编码 (fetch 模式)"
               value={useGbk}
               onChanged={setUseGbk}
             />
-            <Button title="保存并加载" action={handleSaveConfig} />
+            <HStack>
+              <Button title="保存并加载" action={handleSaveConfig} />
+              <Spacer />
+              <Button title="网页认证" action={handleOpenWebAuth} />
+            </HStack>
           </Section>
         ) : null}
 
