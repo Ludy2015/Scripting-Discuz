@@ -22,27 +22,42 @@ interface ThreadListPageProps {
 export function ThreadListPage({ category }: ThreadListPageProps) {
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
+  const [loadingMore, setLoadingMore] = useState(false)
   const [error, setError] = useState("")
   const [threads, setThreads] = useState<ThreadSummary[]>([])
   const [hasNextPage, setHasNextPage] = useState(false)
 
-  const loadThreads = async (targetPage: number) => {
-    setLoading(true)
+  const loadThreads = async (targetPage: number, append = false) => {
+    if (append) {
+      if (loadingMore) return
+      setLoadingMore(true)
+    } else {
+      setLoading(true)
+    }
     setError("")
     try {
       const result = await fetchCategoryThreads(category.url, targetPage)
-      setThreads(result.threads)
+      if (append) {
+        setThreads((prev) => {
+          const seen = new Set(prev.map((item) => item.tid))
+          const next = result.threads.filter((item) => !seen.has(item.tid))
+          return [...prev, ...next]
+        })
+      } else {
+        setThreads(result.threads)
+      }
       setHasNextPage(result.hasNextPage)
       setPage(targetPage)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setLoading(false)
+      setLoadingMore(false)
     }
   }
 
   useEffect(() => {
-    loadThreads(1)
+    loadThreads(1, false)
   }, [category.id])
 
   return (
@@ -50,10 +65,10 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
       navigationTitle={category.name}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
-        topBarTrailing: <Button title="刷新" action={() => loadThreads(page)} />,
+        topBarTrailing: <Button title="刷新" action={() => loadThreads(1, false)} />,
       }}
     >
-      {loading ? (
+      {loading && threads.length === 0 ? (
         <Section>
           <HStack spacing={10}>
             <ProgressView />
@@ -66,12 +81,12 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
         <Section>
           <VStack alignment="leading" spacing={8}>
             <Text foregroundStyle="red">加载失败：{error}</Text>
-            <Button title="重试" action={() => loadThreads(page)} />
+            <Button title="重试" action={() => loadThreads(page, false)} />
           </VStack>
         </Section>
       ) : null}
 
-      <Section header={<Text>第 {page} 页</Text>}>
+      <Section header={<Text>已加载 {threads.length} 条（第 {page} 页）</Text>}>
         {threads.map((thread) => (
           <NavigationLink
             key={thread.tid}
@@ -103,12 +118,15 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
         ))}
       </Section>
 
-      {page > 1 || hasNextPage ? (
+      {hasNextPage ? (
         <Section>
           <HStack>
-            {page > 1 ? <Button title="上一页" action={() => loadThreads(page - 1)} /> : null}
             <Spacer />
-            {hasNextPage ? <Button title="下一页" action={() => loadThreads(page + 1)} /> : null}
+            <Button
+              title={loadingMore ? "加载中..." : "下一页"}
+              action={() => loadThreads(page + 1, true)}
+            />
+            <Spacer />
           </HStack>
         </Section>
       ) : null}

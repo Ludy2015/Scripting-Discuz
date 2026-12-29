@@ -6,7 +6,6 @@ import {
   Navigation,
   NavigationLink,
   NavigationStack,
-  ProgressView,
   Section,
   Spacer,
   Text,
@@ -17,7 +16,6 @@ import {
 } from "scripting"
 import {
   addCustomCategory,
-  discoverCategories,
   getCategories,
   getFetchMode,
   getForumCharset,
@@ -39,7 +37,6 @@ export function ForumsPage() {
   const [showSettings, setShowSettings] = useState(false)
   const [newCatName, setNewCatName] = useState("")
   const [newCatUrl, setNewCatUrl] = useState("")
-  const [discovering, setDiscovering] = useState(false)
   const [statusMsg, setStatusMsg] = useState("")
 
   const handleSaveConfig = () => {
@@ -62,20 +59,6 @@ export function ForumsPage() {
     }
   }
 
-  const handleDiscoverCategories = async () => {
-    setDiscovering(true)
-    setStatusMsg("")
-    try {
-      const next = await discoverCategories()
-      setCategories(next)
-      setStatusMsg(`已同步分类，共 ${next.length} 个`)
-    } catch (err) {
-      setStatusMsg(err instanceof Error ? err.message : String(err))
-    } finally {
-      setDiscovering(false)
-    }
-  }
-
   const handleOpenWebAuth = async () => {
     setStatusMsg("")
     try {
@@ -83,7 +66,7 @@ export function ForumsPage() {
       if (capturedCookie) {
         setCookieInput(capturedCookie)
       }
-      setStatusMsg("网页认证完成，可点击分类或「同步分类」")
+      setStatusMsg("网页认证完成，请点击分类进入浏览")
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : String(err))
     }
@@ -98,7 +81,6 @@ export function ForumsPage() {
         toolbar={{
           cancellationAction: <Button title="关闭" action={() => dismiss()} />,
           topBarTrailing: [
-            <Button title="同步分类" action={handleDiscoverCategories} />,
             <Button title="网页认证" action={handleOpenWebAuth} />,
             <Button title={showSettings ? "收起" : "设置"} action={() => setShowSettings(!showSettings)} />,
           ],
@@ -137,15 +119,6 @@ export function ForumsPage() {
               onChanged={setNewCatUrl}
             />
             <Button title="添加到主页" action={handleAddCategory} />
-          </Section>
-        ) : null}
-
-        {discovering ? (
-          <Section>
-            <HStack spacing={10}>
-              <ProgressView />
-              <Text foregroundStyle="secondary">正在从论坛同步分类...</Text>
-            </HStack>
           </Section>
         ) : null}
 

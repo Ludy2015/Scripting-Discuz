@@ -115,56 +115,6 @@ export function addCustomCategory(name: string, url: string): ForumCategory[] {
   return next
 }
 
-/**
- * 利用当前已登录会话抓取首页，自动发现更多真实分类并合并到主页
- */
-export async function discoverCategories(): Promise<ForumCategory[]> {
-  const baseUrl = getForumBaseUrl()
-  let html = await fetchHtml(`${baseUrl}/forum.php?mobile=2`)
-  const discovered: ForumCategory[] = []
-  const seen = new Set<string>()
-  const regex =
-    /href=["'][^"']*(?:forum\.php\?mod=forumdisplay&(?:amp;)?fid=|forum-)(\d+)(?:-\d+\.html)?[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi
-
-  const parseFrom = (sourceHtml: string) => {
-    let match: RegExpExecArray | null
-    while ((match = regex.exec(sourceHtml)) !== null) {
-      const id = match[1]
-      const name = stripTags(match[2]).split("\n")[0]?.trim() || ""
-      if (!id || !name || seen.has(id) || /^\d+$/.test(name)) continue
-      seen.add(id)
-      discovered.push({
-        id,
-        name,
-        url: `${baseUrl}/forum.php?mod=forumdisplay&fid=${id}&mobile=2`,
-        description: `fid=${id}`,
-      })
-    }
-  }
-
-  parseFrom(html)
-  if (discovered.length === 0) {
-    html = await fetchHtml(`${baseUrl}/forum.php`)
-    parseFrom(html)
-  }
-
-  if (discovered.length === 0) {
-    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
-    const pageTitle = titleMatch ? stripTags(titleMatch[1]) : "未知标题"
-    throw new Error(`未发现更多分类（页面标题: ${pageTitle}）`)
-  }
-
-  const current = getCategories()
-  const mergedMap = new Map<string, ForumCategory>()
-  for (const item of current) mergedMap.set(item.id, item)
-  for (const item of discovered) {
-    if (!mergedMap.has(item.id)) mergedMap.set(item.id, item)
-  }
-  const merged = Array.from(mergedMap.values())
-  saveCategories(merged)
-  return merged
-}
-
 interface WebViewControllerLike {
   loadURL: (url: string) => Promise<boolean>
   evaluateJavaScript: <T = unknown>(script: string) => Promise<T | null | undefined>

@@ -1,4 +1,4 @@
-import { HStack, Image, ProgressView, Text, VStack, useEffect, useState } from "scripting"
+import { HStack, Image, ProgressView, Text, VStack, useState } from "scripting"
 import { downloadImageToTemp } from "../services/imageCache"
 import type { ContentBlock } from "../types/forum"
 
@@ -7,31 +7,29 @@ interface RichContentViewProps {
 }
 
 function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
-  const [localPath, setLocalPath] = useState("")
-  const [failed, setFailed] = useState(false)
+  const [fallbackPath, setFallbackPath] = useState("")
+  const [downloading, setDownloading] = useState(false)
+  const [errorMsg, setErrorMsg] = useState("")
 
-  useEffect(() => {
-    let cancelled = false
-    setLocalPath("")
-    setFailed(false)
-
+  const triggerFallbackDownload = () => {
+    if (downloading || fallbackPath || errorMsg) return
+    setDownloading(true)
     downloadImageToTemp(url)
       .then((path) => {
-        if (!cancelled) setLocalPath(path)
+        setFallbackPath(path)
       })
-      .catch(() => {
-        if (!cancelled) setFailed(true)
+      .catch((err) => {
+        setErrorMsg(err instanceof Error ? err.message : String(err))
       })
+      .finally(() => {
+        setDownloading(false)
+      })
+  }
 
-    return () => {
-      cancelled = true
-    }
-  }, [url])
-
-  if (localPath) {
+  if (fallbackPath) {
     return (
       <Image
-        filePath={localPath}
+        filePath={fallbackPath}
         resizable
         scaleToFit
         frame={{ maxWidth: 340, maxHeight: 260 }}
@@ -40,22 +38,36 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
     )
   }
 
+  if (downloading || errorMsg) {
+    return (
+      <HStack
+        spacing={8}
+        padding={10}
+        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+      >
+        {downloading ? <ProgressView /> : <Image systemName="photo" foregroundStyle="secondary" />}
+        <VStack alignment="leading" spacing={2}>
+          <Text font="subheadline" foregroundStyle="primary">
+            {downloading ? "正在下载图片..." : `${alt || "图片加载失败"} (${errorMsg})`}
+          </Text>
+          <Text font="caption" foregroundStyle="secondary">
+            {url}
+          </Text>
+        </VStack>
+      </HStack>
+    )
+  }
+
   return (
-    <HStack
-      spacing={8}
-      padding={10}
-      background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
-    >
-      {failed ? <Image systemName="photo" foregroundStyle="secondary" /> : <ProgressView />}
-      <VStack alignment="leading" spacing={2}>
-        <Text font="subheadline" foregroundStyle="primary">
-          {failed ? alt || "图片加载失败" : "正在加载图片..."}
-        </Text>
-        <Text font="caption" foregroundStyle="secondary">
-          {url}
-        </Text>
-      </VStack>
-    </HStack>
+    <Image
+      imageUrl={url}
+      placeholder={<ProgressView />}
+      resizable
+      scaleToFit
+      frame={{ maxWidth: 340, maxHeight: 260 }}
+      clipShape={{ type: "rect", cornerRadius: 8 }}
+      onError={() => triggerFallbackDownload()}
+    />
   )
 }
 
