@@ -11,28 +11,26 @@ import {
   useState,
 } from "scripting"
 import { RichContentView } from "../components/RichContentView"
-import { fetchThreadDetail } from "../services/discuz"
-import type { ThreadDetail } from "../types/forum"
+import { fetchThreadMainPost } from "../services/discuz"
+import type { ThreadMainPost } from "../types/forum"
 
 interface ThreadDetailPageProps {
   tid: string
   initialTitle: string
-  threadUrl?: string
+  threadUrl: string
 }
 
 export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailPageProps) {
-  const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
-  const [detail, setDetail] = useState<ThreadDetail | null>(null)
+  const [post, setPost] = useState<ThreadMainPost | null>(null)
 
-  const loadDetail = async (targetPage: number) => {
+  const loadMainPost = async () => {
     setLoading(true)
     setError("")
     try {
-      const data = await fetchThreadDetail(tid, targetPage, threadUrl)
-      setDetail(data)
-      setPage(targetPage)
+      const data = await fetchThreadMainPost(threadUrl, tid, initialTitle)
+      setPost(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {
@@ -41,22 +39,22 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
   }
 
   useEffect(() => {
-    loadDetail(1)
-  }, [tid])
+    loadMainPost()
+  }, [tid, threadUrl])
 
   return (
     <List
-      navigationTitle={detail?.title || initialTitle}
+      navigationTitle={post?.title || initialTitle}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
-        topBarTrailing: <Button title="刷新" action={() => loadDetail(page)} />,
+        topBarTrailing: <Button title="刷新" action={loadMainPost} />,
       }}
     >
       {loading ? (
         <Section>
           <HStack spacing={10}>
             <ProgressView />
-            <Text foregroundStyle="secondary">正在抓取帖子内容...</Text>
+            <Text foregroundStyle="secondary">正在加载主楼内容...</Text>
           </HStack>
         </Section>
       ) : null}
@@ -65,36 +63,22 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
         <Section>
           <VStack alignment="leading" spacing={8}>
             <Text foregroundStyle="red">加载失败：{error}</Text>
-            <Button title="重试" action={() => loadDetail(page)} />
+            <Button title="重试" action={loadMainPost} />
           </VStack>
         </Section>
       ) : null}
 
-      {detail?.posts.map((post) => (
+      {post ? (
         <Section
-          key={post.pid}
           header={
             <HStack>
               <Text>{post.author}</Text>
               <Spacer />
-              <Text>
-                {post.floor}
-                {post.time ? ` · ${post.time}` : ""}
-              </Text>
+              {post.time ? <Text>{post.time}</Text> : null}
             </HStack>
           }
         >
           <RichContentView blocks={post.blocks} />
-        </Section>
-      ))}
-
-      {page > 1 || detail?.hasNextPage ? (
-        <Section>
-          <HStack>
-            {page > 1 ? <Button title="上一页" action={() => loadDetail(page - 1)} /> : null}
-            <Spacer />
-            {detail?.hasNextPage ? <Button title="下一页" action={() => loadDetail(page + 1)} /> : null}
-          </HStack>
         </Section>
       ) : null}
     </List>

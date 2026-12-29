@@ -11,15 +11,15 @@ import {
   useEffect,
   useState,
 } from "scripting"
-import { fetchThreads } from "../services/discuz"
-import type { ForumSection, ThreadSummary } from "../types/forum"
+import { fetchCategoryThreads } from "../services/discuz"
+import type { ForumCategory, ThreadSummary } from "../types/forum"
 import { ThreadDetailPage } from "./ThreadDetailPage"
 
 interface ThreadListPageProps {
-  forum: ForumSection
+  category: ForumCategory
 }
 
-export function ThreadListPage({ forum }: ThreadListPageProps) {
+export function ThreadListPage({ category }: ThreadListPageProps) {
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -30,7 +30,7 @@ export function ThreadListPage({ forum }: ThreadListPageProps) {
     setLoading(true)
     setError("")
     try {
-      const result = await fetchThreads(forum.fid, targetPage)
+      const result = await fetchCategoryThreads(category.url, targetPage)
       setThreads(result.threads)
       setHasNextPage(result.hasNextPage)
       setPage(targetPage)
@@ -43,21 +43,23 @@ export function ThreadListPage({ forum }: ThreadListPageProps) {
 
   useEffect(() => {
     loadThreads(1)
-  }, [forum.fid])
+  }, [category.id])
 
   return (
     <List
-      navigationTitle={forum.name}
+      navigationTitle={category.name}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         topBarTrailing: <Button title="刷新" action={() => loadThreads(page)} />,
       }}
     >
       {loading ? (
-        <HStack spacing={10}>
-          <ProgressView />
-          <Text foregroundStyle="secondary">正在加载帖子列表...</Text>
-        </HStack>
+        <Section>
+          <HStack spacing={10}>
+            <ProgressView />
+            <Text foregroundStyle="secondary">正在加载帖子列表...</Text>
+          </HStack>
+        </Section>
       ) : null}
 
       {error ? (
@@ -90,10 +92,11 @@ export function ThreadListPage({ forum }: ThreadListPageProps) {
                   {thread.author}
                 </Text>
                 <Spacer />
-                <Text font="caption" foregroundStyle="secondary">
-                  回复 {thread.replies}
-                  {thread.lastPostTime ? ` · ${thread.lastPostTime}` : ""}
-                </Text>
+                {thread.time ? (
+                  <Text font="caption" foregroundStyle="secondary">
+                    {thread.time}
+                  </Text>
+                ) : null}
               </HStack>
             </VStack>
           </NavigationLink>

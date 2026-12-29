@@ -1,18 +1,16 @@
-export interface ForumSection {
-  fid: string
+export interface ForumCategory {
+  id: string
   name: string
+  url: string
   description?: string
-  todayPosts?: string
 }
 
 export interface ThreadSummary {
   tid: string
   title: string
-  url?: string
+  url: string
   author: string
-  replies: string
-  views?: string
-  lastPostTime?: string
+  time: string
 }
 
 export type ContentBlock =
@@ -22,17 +20,10 @@ export type ContentBlock =
   | { type: "image"; url: string; alt?: string }
   | { type: "link"; text: string; url: string }
 
-export interface PostItem {
-  pid: string
-  author: string
-  floor: string
-  time: string
-  blocks: ContentBlock[]
-}
-
-export interface ThreadDetail {
+export interface ThreadMainPost {
   tid: string
   title: string
-  posts: PostItem[]
-  hasNextPage: boolean
+  author: string
+  time: string
+  blocks: ContentBlock[]
 }

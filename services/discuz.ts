@@ -1,17 +1,28 @@
 import type {
   ContentBlock,
-  ForumSection,
-  ThreadDetail,
+  ForumCategory,
+  ThreadMainPost,
   ThreadSummary,
 } from "../types/forum"
 
-const STORAGE_BASE_URL_KEY = "discuz_base_url"
 const STORAGE_CHARSET_KEY = "discuz_charset"
 const STORAGE_COOKIE_KEY = "discuz_cookie"
 const STORAGE_FETCH_MODE_KEY = "discuz_fetch_mode"
 const memoryStore = new Map<string, string>()
 
 export type FetchMode = "webview" | "fetch"
+
+/**
+ * 预设分类列表：后续新增分类直接在此追加即可
+ */
+export const PRESET_CATEGORIES: ForumCategory[] = [
+  {
+    id: "95",
+    name: "综合讨论区",
+    url: "https://www.sehuatang.net/forum.php?mod=forumdisplay&fid=95&mobile=2",
+    description: "fid=95 触屏版",
+  },
+]
 
 interface GlobalStorageLike {
   get?: <T = unknown>(key: string) => T | null | undefined
@@ -25,7 +36,7 @@ function getStorageValue(key: string): string {
       const value = storage.get<string>(key)
       if (typeof value === "string") return value
     } catch {
-      // 忽略异常，回退到内存存储
+      // 忽略异常，回退内存
     }
   }
   return memoryStore.get(key) || ""
@@ -38,26 +49,17 @@ function setStorageValue(key: string, value: string): void {
     try {
       storage.set(key, value)
     } catch {
-      // 忽略持久化异常
+      // 忽略异常
     }
   }
 }
 
 export function getForumBaseUrl(): string {
-  return getStorageValue(STORAGE_BASE_URL_KEY)
-}
-
-export function setForumBaseUrl(url: string): void {
-  const normalized = url
-    .trim()
-    .replace(/\/forum\.php(\?.*)?$/i, "")
-    .replace(/\/+$/, "")
-  setStorageValue(STORAGE_BASE_URL_KEY, normalized)
+  return "https://www.sehuatang.net"
 }
 
 export function getForumCharset(): "utf-8" | "gbk" {
-  const saved = getStorageValue(STORAGE_CHARSET_KEY)
-  return saved === "gbk" ? "gbk" : "utf-8"
+  return getStorageValue(STORAGE_CHARSET_KEY) === "gbk" ? "gbk" : "utf-8"
 }
 
 export function setForumCharset(charset: "utf-8" | "gbk"): void {
@@ -73,8 +75,7 @@ export function setForumCookie(cookie: string): void {
 }
 
 export function getFetchMode(): FetchMode {
-  const saved = getStorageValue(STORAGE_FETCH_MODE_KEY)
-  return saved === "fetch" ? "fetch" : "webview"
+  return getStorageValue(STORAGE_FETCH_MODE_KEY) === "fetch" ? "fetch" : "webview"
 }
 
 export function setFetchMode(mode: FetchMode): void {
@@ -98,21 +99,18 @@ function getWebViewControllerCtor(): WebViewControllerCtor | null {
 }
 
 /**
- * 打开内置 WebView 让用户完成年龄确认/登录，共享持久化 Cookie 容器
+ * 打开内置 WebView 让用户完成年龄确认或登录（自动共享 Cookie 容器）
  */
-export async function openAuthWebView(): Promise<string> {
-  const baseUrl = getForumBaseUrl()
-  if (!baseUrl) {
-    throw new Error("请先在设置中填写论坛地址")
-  }
+export async function openAuthWebView(targetUrl?: string): Promise<string> {
   const Ctor = getWebViewControllerCtor()
   if (!Ctor) {
     throw new Error("当前运行环境不支持 WebViewController")
   }
 
+  const url = targetUrl || PRESET_CATEGORIES[0].url
   const controller = new Ctor()
   try {
-    await controller.loadURL(`${baseUrl}/forum.php`)
+    await controller.loadURL(url)
     await controller.present({
       fullscreen: true,
       navigationTitle: "网页认证（完成后点关闭）",
@@ -131,20 +129,20 @@ export async function openAuthWebView(): Promise<string> {
 async function fetchHtmlViaWebView(url: string): Promise<string> {
   const Ctor = getWebViewControllerCtor()
   if (!Ctor) {
-    throw new Error("当前运行环境不支持 WebViewController，请在设置中关闭 WebView 模式")
+    throw new Error("当前运行环境不支持 WebViewController，请在设置中切换为 fetch 模式")
   }
 
   const controller = new Ctor()
   try {
     const loaded = await controller.loadURL(url)
     if (!loaded) {
-      throw new Error(`WebView 加载页面失败: ${url}`)
+      throw new Error(`WebView 加载失败: ${url}`)
     }
     const html = await controller.evaluateJavaScript<string>(
       "return document.documentElement ? document.documentElement.outerHTML : ''"
     )
     if (!html) {
-      throw new Error("WebView 未能提取到页面 HTML")
+      throw new Error("WebView 未能读取页面 HTML")
     }
     return html
   } finally {
@@ -152,9 +150,6 @@ async function fetchHtmlViaWebView(url: string): Promise<string> {
   }
 }
 
-/**
- * 抓取页面 HTML：默认使用 WebViewController（自动共享全部 Cookie），可选回退 fetch 模式
- */
 export async function fetchHtml(url: string): Promise<string> {
   if (getFetchMode() === "webview") {
     return await fetchHtmlViaWebView(url)
@@ -164,24 +159,20 @@ export async function fetchHtml(url: string): Promise<string> {
     "User-Agent":
       "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148",
     Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    Referer: `${getForumBaseUrl()}/`,
   }
-  const baseUrl = getForumBaseUrl()
-  if (baseUrl) headers.Referer = `${baseUrl}/`
   const cookie = getForumCookie()
   if (cookie) headers.Cookie = cookie
 
   const response = await fetch(url, { headers })
-
   if (!response.ok) {
     throw new Error(`HTTP ${response.status} ${response.statusText}`)
   }
 
-  const charset = getForumCharset()
-  if (charset === "gbk" && typeof TextDecoder !== "undefined") {
+  if (getForumCharset() === "gbk" && typeof TextDecoder !== "undefined") {
     const buffer = await response.arrayBuffer()
     return new TextDecoder("gbk").decode(buffer)
   }
-
   return await response.text()
 }
 
@@ -203,27 +194,139 @@ function stripTags(html: string): string {
       .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
       .replace(/<[^>]+>/g, "")
   )
+    .replace(/[ \t]+/g, " ")
     .replace(/\n{3,}/g, "\n\n")
     .trim()
 }
 
-function resolveUrl(rawUrl: string, baseUrl: string): string {
+function getOrigin(url: string): string {
+  const match = url.match(/^https?:\/\/[^/]+/i)
+  return match ? match[0] : getForumBaseUrl()
+}
+
+function resolveUrl(rawUrl: string, origin: string): string {
   if (!rawUrl) return ""
-  if (/^https?:\/\//i.test(rawUrl)) return rawUrl
-  if (rawUrl.startsWith("//")) return `https:${rawUrl}`
-  if (!baseUrl) return rawUrl
-  return rawUrl.startsWith("/") ? `${baseUrl}${rawUrl}` : `${baseUrl}/${rawUrl}`
+  const clean = decodeHtmlEntities(rawUrl).trim()
+  if (/^https?:\/\//i.test(clean)) return clean
+  if (clean.startsWith("//")) return `https:${clean}`
+  return clean.startsWith("/") ? `${origin}${clean}` : `${origin}/${clean}`
+}
+
+function extractTimeText(fragment: string): string {
+  const text = stripTags(fragment)
+  const match = text.match(
+    /(?:\d{4}-\d{1,2}-\d{1,2}(?:\s+\d{1,2}:\d{2})?|\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}|(?:今天|昨天|前天)\s*\d{1,2}:\d{2}|\d+\s*(?:秒|分钟|小时|天)前|刚刚|半小时前)/
+  )
+  return match ? match[0] : ""
+}
+
+function extractBalancedTagInner(html: string, startTagRegex: RegExp, tagName: "div" | "td"): string {
+  const match = startTagRegex.exec(html)
+  if (!match) return ""
+  const contentStart = match.index + match[0].length
+  const tokenRegex = new RegExp(`<(\\/?)${tagName}\\b[^>]*>`, "gi")
+  tokenRegex.lastIndex = contentStart
+
+  let depth = 1
+  let tagMatch: RegExpExecArray | null
+  while ((tagMatch = tokenRegex.exec(html)) !== null) {
+    depth += tagMatch[1] === "/" ? -1 : 1
+    if (depth === 0) {
+      return html.slice(contentStart, tagMatch.index)
+    }
+  }
+  return html.slice(contentStart, Math.min(html.length, contentStart + 20000))
+}
+
+function appendPageToUrl(baseCategoryUrl: string, page: number): string {
+  if (page <= 1) return baseCategoryUrl
+  if (/([?&])page=\d+/i.test(baseCategoryUrl)) {
+    return baseCategoryUrl.replace(/([?&])page=\d+/i, `$1page=${page}`)
+  }
+  if (/forum-(\d+)-\d+\.html/i.test(baseCategoryUrl)) {
+    return baseCategoryUrl.replace(/forum-(\d+)-\d+\.html/i, `forum-$1-${page}.html`)
+  }
+  return `${baseCategoryUrl}${baseCategoryUrl.includes("?") ? "&" : "?"}page=${page}`
 }
 
 /**
- * 将 Discuz 帖子正文 HTML 拆分为可原生渲染的节点块
- * shortcut: 基于正则拆分常见标签，复杂嵌套表格或自定义 BBCode 需按目标站点规则补充
+ * 抓取分类帖子列表：只提取标题、作者、时间
  */
-export function parseHtmlToBlocks(html: string, baseUrl = ""): ContentBlock[] {
+export async function fetchCategoryThreads(
+  categoryUrl: string,
+  page = 1
+): Promise<{ threads: ThreadSummary[]; hasNextPage: boolean }> {
+  const origin = getOrigin(categoryUrl)
+  const targetUrl = appendPageToUrl(categoryUrl, page)
+  const html = await fetchHtml(targetUrl)
+
+  const listScope =
+    extractBalancedTagInner(html, /<div\b[^>]*class=["'][^"']*\bthreadlist\b[^"']*["'][^>]*>/i, "div") ||
+    html
+
+  const threads: ThreadSummary[] = []
+  const seen = new Set<string>()
+  const hrefPattern =
+    /href=["']([^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*)["'][^>]*>([\s\S]*?)<\/a>/i
+
+  // 1. 触屏版 <li> 列表项或 PC 版 <tbody id="normalthread_...">
+  const itemRegex =
+    /<(?:li\b[^>]*>|tbody\b[^>]*id=["'](?:normalthread|stickthread)_\d+["'][^>]*>)([\s\S]*?)<\/(?:li|tbody)>/gi
+  let itemMatch: RegExpExecArray | null
+  while ((itemMatch = itemRegex.exec(listScope)) !== null) {
+    const block = itemMatch[1]
+    const linkMatch = block.match(hrefPattern)
+    if (!linkMatch) continue
+
+    const tid = linkMatch[2]
+    const title = stripTags(linkMatch[3]).replace(/\s+/g, " ").trim()
+    if (!tid || !title || seen.has(tid)) continue
+
+    // 跳过仅包含翻页数字的链接
+    if (/^\d+$/.test(title)) continue
+
+    const byMatch = block.match(/<span\b[^>]*class=["'][^"']*\bby\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
+    const citeMatch = block.match(/<cite>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
+    const byText = byMatch ? stripTags(byMatch[1]) : ""
+    const time = extractTimeText(block)
+    let author = citeMatch ? stripTags(citeMatch[1]) : byText
+    if (time && author.includes(time)) {
+      author = author.replace(time, "").trim()
+    }
+
+    seen.add(tid)
+    threads.push({
+      tid,
+      title,
+      url: resolveUrl(linkMatch[1], origin),
+      author: author || "匿名",
+      time: time || "",
+    })
+  }
+
+  if (threads.length === 0) {
+    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
+    const pageTitle = titleMatch ? stripTags(titleMatch[1]) : "未知标题"
+    throw new Error(`未提取到帖子列表（页面标题: ${pageTitle}），请确认已通过「网页认证」`)
+  }
+
+  const hasNextPage =
+    new RegExp(`page=${page + 1}\\b`, "i").test(html) ||
+    new RegExp(`forum-\\d+-${page + 1}\\.html`, "i").test(html) ||
+    /下一页/i.test(html)
+
+  return { threads, hasNextPage }
+}
+
+/**
+ * 将主楼正文 HTML 拆分为原生内容块，过滤表情图标等无关元素
+ */
+export function parseMainPostBlocks(html: string, origin: string): ContentBlock[] {
   const blocks: ContentBlock[] = []
   const cleaned = html
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
+    .replace(/<i\b[^>]*class=["'][^"']*\bpstatus\b[^"']*["'][^>]*>[\s\S]*?<\/i>/gi, "")
 
   const tokenRegex =
     /(<blockquote[\s\S]*?<\/blockquote>|<pre[\s\S]*?<\/pre>|<img\b[^>]*>|<a\b[^>]*>[\s\S]*?<\/a>)/gi
@@ -247,10 +350,12 @@ export function parseHtmlToBlocks(html: string, baseUrl = ""): ContentBlock[] {
     } else if (/^<img/i.test(fragment)) {
       const srcMatch = fragment.match(/(?:file|zoomfile|data-original|src)=["']([^"']+)["']/i)
       const altMatch = fragment.match(/alt=["']([^"']*)["']/i)
-      if (srcMatch?.[1]) {
+      const rawSrc = srcMatch?.[1] || ""
+      // 过滤系统表情小图标与占位图
+      if (rawSrc && !/static\/image\/(?:smiley|common\/none)/i.test(rawSrc)) {
         blocks.push({
           type: "image",
-          url: resolveUrl(srcMatch[1], baseUrl),
+          url: resolveUrl(rawSrc, origin),
           alt: altMatch?.[1] || "",
         })
       }
@@ -261,7 +366,7 @@ export function parseHtmlToBlocks(html: string, baseUrl = ""): ContentBlock[] {
         blocks.push({
           type: "link",
           text,
-          url: resolveUrl(hrefMatch[1], baseUrl),
+          url: resolveUrl(hrefMatch[1], origin),
         })
       } else if (text) {
         blocks.push({ type: "text", text })
@@ -279,289 +384,55 @@ export function parseHtmlToBlocks(html: string, baseUrl = ""): ContentBlock[] {
   return blocks
 }
 
-const DEMO_FORUMS: ForumSection[] = [
-  { fid: "2", name: "综合讨论区", description: "未配置论坛地址时展示演示数据", todayPosts: "12" },
-  { fid: "36", name: "技术交流", description: "Scripting 原生渲染与 Discuz 解析测试", todayPosts: "5" },
-]
-
-const DEMO_THREADS: Record<string, ThreadSummary[]> = {
-  "2": [
-    { tid: "1001", title: "【演示】Discuz HTML 原生渲染效果预览", author: "Admin", replies: "2", lastPostTime: "刚刚" },
-    { tid: "1002", title: "【演示】如何配置目标论坛 URL 与编码", author: "System", replies: "1", lastPostTime: "10 分钟前" },
-  ],
-  "36": [
-    { tid: "2001", title: "【演示】触屏版 (?mobile=2) 解析规则说明", author: "Dev", replies: "1", lastPostTime: "1 小时前" },
-  ],
-}
-
-function extractForumsFromHtml(html: string): ForumSection[] {
-  const forums: ForumSection[] = []
-  const forumRegex =
-    /href=["'][^"']*(?:forum\.php\?mod=forumdisplay&(?:amp;)?fid=|forum-)(\d+)(?:-\d+\.html)?[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi
-  const seen = new Set<string>()
-
-  let match: RegExpExecArray | null
-  while ((match = forumRegex.exec(html)) !== null) {
-    const fid = match[1]
-    const name = stripTags(match[2]).split("\n")[0]?.trim() || ""
-    if (!fid || !name || seen.has(fid)) continue
-    seen.add(fid)
-    forums.push({ fid, name })
-  }
-  return forums
-}
-
-export async function fetchForums(): Promise<{ forums: ForumSection[]; isDemo: boolean }> {
-  const baseUrl = getForumBaseUrl()
-  if (!baseUrl) {
-    return { forums: DEMO_FORUMS, isDemo: true }
-  }
-
-  let html = await fetchHtml(`${baseUrl}/forum.php?mobile=2`)
-  let forums = extractForumsFromHtml(html)
-
-  // 若触屏版未解析出版块，自动回退抓取默认首页
-  if (forums.length === 0) {
-    html = await fetchHtml(`${baseUrl}/forum.php`)
-    forums = extractForumsFromHtml(html)
-  }
-
-  if (forums.length === 0) {
-    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
-    const pageTitle = titleMatch ? stripTags(titleMatch[1]) : "未知标题"
-    throw new Error(`未解析出版块（页面标题: ${pageTitle}），请先点「网页认证」完成确认/登录`)
-  }
-
-  return { forums, isDemo: false }
-}
-
-function extractThreadsFromHtml(html: string, baseUrl: string): ThreadSummary[] {
-  const threads: ThreadSummary[] = []
-  const seen = new Set<string>()
-  const hrefPattern =
-    /href=["']([^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*)["'][^>]*>([\s\S]*?)<\/a>/i
-
-  // 优先匹配 Discuz 触屏版列表项 <li>...</li> 或 PC 版 <tbody id="normalthread_...">
-  const itemRegex = /<(?:li\b[^>]*>|tbody\b[^>]*id=["']normalthread_\d+["'][^>]*>)([\s\S]*?)<\/(?:li|tbody)>/gi
-  let itemMatch: RegExpExecArray | null
-  while ((itemMatch = itemRegex.exec(html)) !== null) {
-    const block = itemMatch[1]
-    const linkMatch = block.match(hrefPattern)
-    if (!linkMatch) continue
-    const rawHref = decodeHtmlEntities(linkMatch[1])
-    const tid = linkMatch[2]
-    const title = stripTags(linkMatch[3]).replace(/\s+/g, " ").trim()
-    if (!tid || !title || seen.has(tid)) continue
-
-    const authorMatch =
-      block.match(/class=["'][^"']*\bby\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:span|td)>/i) ||
-      block.match(/<cite>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
-    const numMatch = block.match(/class=["'][^"']*\bnum\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:span|td)>/i)
-
-    seen.add(tid)
-    threads.push({
-      tid,
-      title,
-      url: resolveUrl(rawHref, baseUrl),
-      author: authorMatch ? stripTags(authorMatch[1]) || "论坛用户" : "论坛用户",
-      replies: numMatch ? stripTags(numMatch[1]) || "-" : "-",
-    })
-  }
-
-  // 兜底：匹配任意 viewthread / thread- 链接
-  if (threads.length === 0) {
-    const threadRegex = new RegExp(hrefPattern.source, "gi")
-    let match: RegExpExecArray | null
-    while ((match = threadRegex.exec(html)) !== null) {
-      const rawHref = decodeHtmlEntities(match[1])
-      const tid = match[2]
-      const title = stripTags(match[3]).replace(/\s+/g, " ").trim()
-      if (!tid || !title || seen.has(tid)) continue
-      seen.add(tid)
-      threads.push({
-        tid,
-        title,
-        url: resolveUrl(rawHref, baseUrl),
-        author: "论坛用户",
-        replies: "-",
-      })
-    }
-  }
-
-  return threads
-}
-
-export async function fetchThreads(
-  fid: string,
-  page = 1
-): Promise<{ threads: ThreadSummary[]; hasNextPage: boolean; isDemo: boolean }> {
-  const baseUrl = getForumBaseUrl()
-  if (!baseUrl) {
-    return {
-      threads: DEMO_THREADS[fid] || DEMO_THREADS["2"],
-      hasNextPage: false,
-      isDemo: true,
-    }
-  }
-
-  let html = await fetchHtml(`${baseUrl}/forum.php?mod=forumdisplay&fid=${fid}&page=${page}&mobile=2`)
-  let threads = extractThreadsFromHtml(html, baseUrl)
-
-  if (threads.length === 0) {
-    html = await fetchHtml(`${baseUrl}/forum.php?mod=forumdisplay&fid=${fid}&page=${page}`)
-    threads = extractThreadsFromHtml(html, baseUrl)
-  }
-
-  const hasNextPage =
-    new RegExp(`page=${page + 1}\\b`, "i").test(html) ||
-    new RegExp(`forum-${fid}-${page + 1}\\.html`, "i").test(html)
-  return { threads, hasNextPage, isDemo: false }
-}
-
-function extractBalancedTagInner(html: string, startTagRegex: RegExp, tagName: "div" | "td"): string {
-  const match = startTagRegex.exec(html)
-  if (!match) return ""
-  const contentStart = match.index + match[0].length
-  const tokenRegex = new RegExp(`<(\\/?)${tagName}\\b[^>]*>`, "gi")
-  tokenRegex.lastIndex = contentStart
-
-  let depth = 1
-  let tagMatch: RegExpExecArray | null
-  while ((tagMatch = tokenRegex.exec(html)) !== null) {
-    depth += tagMatch[1] === "/" ? -1 : 1
-    if (depth === 0) {
-      return html.slice(contentStart, tagMatch.index)
-    }
-  }
-  return html.slice(contentStart, Math.min(html.length, contentStart + 12000))
-}
-
-function extractPostsFromHtml(html: string, tid: string, page: number, baseUrl: string): ThreadDetail["posts"] {
-  const posts: ThreadDetail["posts"] = []
-
-  const postSplitRegex = /<div\b[^>]*(?:class=["'][^"']*\bplc\b[^"']*["']|id=["']post_\d+["'])[^>]*>/gi
-  const indices: number[] = []
-  let splitMatch: RegExpExecArray | null
-  while ((splitMatch = postSplitRegex.exec(html)) !== null) {
-    indices.push(splitMatch.index)
-  }
-
-  for (let i = 0; i < indices.length; i += 1) {
-    const start = indices[i]
-    const end = i + 1 < indices.length ? indices[i + 1] : html.length
-    const chunk = html.slice(start, end)
-
-    const msgHtml =
-      extractBalancedTagInner(chunk, /<div\b[^>]*class=["'][^"']*\bmessage\b[^"']*["'][^>]*>/i, "div") ||
-      extractBalancedTagInner(chunk, /<td\b[^>]*class=["'][^"']*\bt_f\b[^"']*["'][^>]*>/i, "td") ||
-      extractBalancedTagInner(chunk, /<div\b[^>]*id=["']postmessage_\d+["'][^>]*>/i, "div")
-
-    if (!msgHtml) continue
-
-    const authorMatch =
-      chunk.match(/<a\b[^>]*class=["'][^"']*\bblue\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i) ||
-      chunk.match(/<div\b[^>]*class=["'][^"']*\bauthi\b[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
-    const floorMatch = chunk.match(/<em>\s*([^<]{1,12})\s*<\/em>/i)
-    const timeMatch = chunk.match(/\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}/)
-
-    const blocks = parseHtmlToBlocks(msgHtml, baseUrl)
-    if (blocks.length === 0) continue
-
-    posts.push({
-      pid: `${tid}-${page}-${i}`,
-      author: authorMatch ? stripTags(authorMatch[1]) || "匿名用户" : "匿名用户",
-      floor: floorMatch ? stripTags(floorMatch[1]) : `${i + 1}楼`,
-      time: timeMatch ? timeMatch[0] : "",
-      blocks,
-    })
-  }
-
-  return posts
-}
-
-export async function fetchThreadDetail(
+/**
+ * 抓取帖子主楼内容：只保留主楼正文和图片，忽略所有回帖
+ */
+export async function fetchThreadMainPost(
+  threadUrl: string,
   tid: string,
-  page = 1,
-  threadUrl?: string
-): Promise<ThreadDetail> {
-  const baseUrl = getForumBaseUrl()
-  if (!baseUrl) {
-    return {
-      tid,
-      title: "Discuz HTML 原生渲染演示帖",
-      hasNextPage: false,
-      posts: [
-        {
-          pid: "1",
-          author: "Admin",
-          floor: "1楼",
-          time: "2026-12-29 16:00",
-          blocks: parseHtmlToBlocks(
-            `<p>这是由 Discuz HTML 拆分后通过 SwiftUI 风格原生组件渲染的正文内容。</p>
-            <blockquote>这是一段引用内容（blockquote），会渲染成带缩进与背景的原生引用卡片。</blockquote>
-            <pre>const ok = true; // 代码块示例</pre>
-            <p>请在首页右上角「设置」中填入你的 Discuz 论坛地址，即可开始实测抓取。</p>`
-          ),
-        },
-        {
-          pid: "2",
-          author: "Reader",
-          floor: "2楼",
-          time: "2026-12-29 16:05",
-          blocks: [{ type: "text", text: "支持楼层、引用、代码块与图片链接拆分渲染。" }],
-        },
-      ],
-    }
-  }
-
-  const candidateUrls: string[] = []
-  if (page === 1 && threadUrl) {
-    candidateUrls.push(threadUrl)
-  }
-  candidateUrls.push(`${baseUrl}/forum.php?mod=viewthread&tid=${tid}&page=${page}&mobile=2`)
-  candidateUrls.push(`${baseUrl}/forum.php?mod=viewthread&tid=${tid}&page=${page}`)
-
-  let html = ""
-  let lastErr: unknown = null
-  let posts: ThreadDetail["posts"] = []
-
-  for (const targetUrl of candidateUrls) {
-    try {
-      html = await fetchHtml(targetUrl)
-      posts = extractPostsFromHtml(html, tid, page, baseUrl)
-      if (posts.length > 0) break
-    } catch (err) {
-      lastErr = err
-    }
-  }
-
-  if (!html && lastErr) {
-    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr))
-  }
+  fallbackTitle: string
+): Promise<ThreadMainPost> {
+  const origin = getOrigin(threadUrl)
+  const html = await fetchHtml(threadUrl)
 
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
-  const title = titleMatch ? stripTags(titleMatch[1]).replace(/\s*-\s*Powered by Discuz!.*$/i, "") : `帖子 #${tid}`
+  const pageTitle = titleMatch
+    ? stripTags(titleMatch[1]).replace(/\s*-\s*Powered by Discuz!.*$/i, "")
+    : fallbackTitle
 
-  // 兜底提取（限制最多 40 块，防止整页 DOM 过大导致卡顿）
-  if (posts.length === 0) {
-    const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)
-    const bodyHtml = bodyMatch ? bodyMatch[1] : html
-    const blocks = parseHtmlToBlocks(bodyHtml, baseUrl).slice(0, 40)
-    posts.push({
-      pid: `${tid}-p${page}`,
-      author: `兜底解析（${title}）`,
-      floor: `第 ${page} 页`,
-      time: "",
-      blocks: blocks.length > 0 ? blocks : [{ type: "text", text: `未提取到正文内容（页面标题: ${title}）` }],
-    })
+  // 定位第一个楼层容器（主楼）
+  const firstPostStart = html.search(
+    /<div\b[^>]*(?:class=["'][^"']*\bplc\b[^"']*["']|id=["']post_\d+["'])[^>]*>/i
+  )
+  const scope = firstPostStart >= 0 ? html.slice(firstPostStart, firstPostStart + 40000) : html
+
+  // 提取主楼正文容器，不回退整页 <body>
+  const msgHtml =
+    extractBalancedTagInner(scope, /<div\b[^>]*class=["'][^"']*\bmessage\b[^"']*["'][^>]*>/i, "div") ||
+    extractBalancedTagInner(scope, /<div\b[^>]*id=["']postmessage_\d+["'][^>]*>/i, "div") ||
+    extractBalancedTagInner(scope, /<td\b[^>]*class=["'][^"']*\bt_f\b[^"']*["'][^>]*>/i, "td")
+
+  if (!msgHtml) {
+    throw new Error(`未找到主楼正文容器（页面标题: ${pageTitle}）`)
   }
+
+  // 主楼附件图片有时位于正文容器外的 <ul class="img_list"> / <div class="pattl">
+  const ulImgMatch = scope.match(/<ul\b[^>]*class=["'][^"']*\bimg_list\b[^"']*["'][^>]*>([\s\S]*?)<\/ul>/i)
+  const pattlHtml = extractBalancedTagInner(scope, /<div\b[^>]*class=["'][^"']*\bpattl\b[^"']*["'][^>]*>/i, "div")
+  const attachImgHtml = [ulImgMatch?.[1] || "", pattlHtml].filter(Boolean).join("\n")
+
+  const combinedHtml = attachImgHtml ? `${msgHtml}\n${attachImgHtml}` : msgHtml
+  const blocks = parseMainPostBlocks(combinedHtml, origin)
+
+  const authorMatch =
+    scope.match(/<a\b[^>]*class=["'][^"']*\bblue\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i) ||
+    scope.match(/<div\b[^>]*class=["'][^"']*\bauthi\b[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
 
   return {
     tid,
-    title,
-    hasNextPage:
-      new RegExp(`page=${page + 1}\\b`, "i").test(html) ||
-      new RegExp(`thread-${tid}-${page + 1}-`, "i").test(html),
-    posts,
+    title: pageTitle || fallbackTitle,
+    author: authorMatch ? stripTags(authorMatch[1]) || "楼主" : "楼主",
+    time: extractTimeText(scope),
+    blocks: blocks.length > 0 ? blocks : [{ type: "text", text: "主楼暂无文本或图片内容" }],
   }
 }
