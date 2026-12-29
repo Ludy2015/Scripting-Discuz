@@ -335,19 +335,6 @@ export async function fetchForums(): Promise<{ forums: ForumSection[]; isDemo: b
   return { forums, isDemo: false }
 }
 
-export async function fetchThreads(
-  fid: string,
-  page = 1
-): Promise<{ threads: ThreadSummary[]; hasNextPage: boolean; isDemo: boolean }> {
-  const baseUrl = getForumBaseUrl()
-  if (!baseUrl) {
-    return {
-      threads: DEMO_THREADS[fid] || DEMO_THREADS["2"],
-      hasNextPage: false,
-      isDemo: true,
-    }
-  }
-
 function extractThreadsFromHtml(html: string, baseUrl: string): ThreadSummary[] {
   const threads: ThreadSummary[] = []
   const seen = new Set<string>()
