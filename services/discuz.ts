@@ -9,6 +9,7 @@ const STORAGE_CHARSET_KEY = "discuz_charset"
 const STORAGE_COOKIE_KEY = "discuz_cookie"
 const STORAGE_FETCH_MODE_KEY = "discuz_fetch_mode"
 const STORAGE_CATEGORIES_KEY = "discuz_categories"
+const STORAGE_CAT_MIGRATED_KEY = "discuz_categories_reset_v41"
 const memoryStore = new Map<string, string>()
 
 export type FetchMode = "webview" | "fetch"
@@ -98,7 +99,17 @@ export function setFetchMode(mode: FetchMode): void {
   setStorageValue(STORAGE_FETCH_MODE_KEY, mode)
 }
 
+export function resetCategoriesToDefault(): ForumCategory[] {
+  saveCategories(PRESET_CATEGORIES)
+  return PRESET_CATEGORIES
+}
+
 export function getCategories(): ForumCategory[] {
+  if (getStorageValue(STORAGE_CAT_MIGRATED_KEY) !== "1") {
+    setStorageValue(STORAGE_CAT_MIGRATED_KEY, "1")
+    saveCategories(PRESET_CATEGORIES)
+    return PRESET_CATEGORIES
+  }
   const raw = getStorageValue(STORAGE_CATEGORIES_KEY)
   if (!raw) return PRESET_CATEGORIES
   try {

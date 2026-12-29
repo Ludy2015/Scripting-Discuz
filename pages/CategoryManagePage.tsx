@@ -14,6 +14,7 @@ import {
   CATEGORY_ICON_OPTIONS,
   deleteCategory,
   getCategories,
+  resetCategoriesToDefault,
   upsertCategory,
 } from "../services/discuz"
 import type { ForumCategory } from "../types/forum"
@@ -71,6 +72,14 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
       resetForm()
     }
     setMsg("已删除分类")
+  }
+
+  const handleResetDefault = () => {
+    const next = resetCategoriesToDefault()
+    setCategories(next)
+    onCategoriesChange(next)
+    resetForm()
+    setMsg("已重置为仅保留综合讨论区")
   }
 
   return (
@@ -150,6 +159,11 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
             <Button title="删除" foregroundStyle="red" action={() => handleDelete(item.id)} />
           </HStack>
         ))}
+        <Button
+          title="恢复默认（仅保留综合讨论区）"
+          foregroundStyle="red"
+          action={handleResetDefault}
+        />
       </Section>
     </List>
   )
