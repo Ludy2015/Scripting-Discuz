@@ -73,7 +73,13 @@ export function ThreadListPage({ forum }: ThreadListPageProps) {
         {threads.map((thread) => (
           <NavigationLink
             key={thread.tid}
-            destination={<ThreadDetailPage tid={thread.tid} initialTitle={thread.title} />}
+            destination={
+              <ThreadDetailPage
+                tid={thread.tid}
+                initialTitle={thread.title}
+                threadUrl={thread.url}
+              />
+            }
           >
             <VStack alignment="leading" spacing={4}>
               <Text font="headline" foregroundStyle="primary">

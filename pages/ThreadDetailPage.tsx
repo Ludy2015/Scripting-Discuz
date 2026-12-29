@@ -3,7 +3,7 @@ import {
   HStack,
   List,
   ProgressView,
-  ScrollView,
+  Section,
   Spacer,
   Text,
   VStack,
@@ -17,9 +17,10 @@ import type { ThreadDetail } from "../types/forum"
 interface ThreadDetailPageProps {
   tid: string
   initialTitle: string
+  threadUrl?: string
 }
 
-export function ThreadDetailPage({ tid, initialTitle }: ThreadDetailPageProps) {
+export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailPageProps) {
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
@@ -29,7 +30,7 @@ export function ThreadDetailPage({ tid, initialTitle }: ThreadDetailPageProps) {
     setLoading(true)
     setError("")
     try {
-      const data = await fetchThreadDetail(tid, targetPage)
+      const data = await fetchThreadDetail(tid, targetPage, threadUrl)
       setDetail(data)
       setPage(targetPage)
     } catch (err) {
@@ -43,69 +44,59 @@ export function ThreadDetailPage({ tid, initialTitle }: ThreadDetailPageProps) {
     loadDetail(1)
   }, [tid])
 
-  if (loading && !detail) {
-    return (
-      <List navigationTitle={initialTitle} navigationBarTitleDisplayMode="inline">
-        <HStack spacing={10}>
-          <ProgressView />
-          <Text foregroundStyle="secondary">正在抓取帖子内容...</Text>
-        </HStack>
-      </List>
-    )
-  }
-
-  if (error && !detail) {
-    return (
-      <List navigationTitle={initialTitle} navigationBarTitleDisplayMode="inline">
-        <VStack alignment="leading" spacing={10}>
-          <Text foregroundStyle="red">加载失败：{error}</Text>
-          <Button title="重试" action={() => loadDetail(page)} />
-        </VStack>
-      </List>
-    )
-  }
-
   return (
-    <ScrollView
+    <List
       navigationTitle={detail?.title || initialTitle}
       navigationBarTitleDisplayMode="inline"
       toolbar={{
         topBarTrailing: <Button title="刷新" action={() => loadDetail(page)} />,
       }}
     >
-      <VStack alignment="leading" spacing={12} padding={16}>
-        {detail?.posts.map((post) => (
-          <VStack
-            key={post.pid}
-            alignment="leading"
-            spacing={8}
-            padding={12}
-            background={{ style: "secondarySystemGroupedBackground", shape: { type: "rect", cornerRadius: 10 } }}
-          >
+      {loading ? (
+        <Section>
+          <HStack spacing={10}>
+            <ProgressView />
+            <Text foregroundStyle="secondary">正在抓取帖子内容...</Text>
+          </HStack>
+        </Section>
+      ) : null}
+
+      {error ? (
+        <Section>
+          <VStack alignment="leading" spacing={8}>
+            <Text foregroundStyle="red">加载失败：{error}</Text>
+            <Button title="重试" action={() => loadDetail(page)} />
+          </VStack>
+        </Section>
+      ) : null}
+
+      {detail?.posts.map((post) => (
+        <Section
+          key={post.pid}
+          header={
             <HStack>
-              <Text font="headline" foregroundStyle="primary">
-                {post.author}
-              </Text>
+              <Text>{post.author}</Text>
               <Spacer />
-              <Text font="caption" foregroundStyle="secondary">
+              <Text>
                 {post.floor}
                 {post.time ? ` · ${post.time}` : ""}
               </Text>
             </HStack>
-            <RichContentView blocks={post.blocks} />
-          </VStack>
-        ))}
+          }
+        >
+          <RichContentView blocks={post.blocks} />
+        </Section>
+      ))}
 
-        <HStack spacing={12}>
-          {page > 1 ? (
-            <Button title="上一页" action={() => loadDetail(page - 1)} />
-          ) : null}
-          <Spacer />
-          {detail?.hasNextPage ? (
-            <Button title="下一页" action={() => loadDetail(page + 1)} />
-          ) : null}
-        </HStack>
-      </VStack>
-    </ScrollView>
+      {page > 1 || detail?.hasNextPage ? (
+        <Section>
+          <HStack>
+            {page > 1 ? <Button title="上一页" action={() => loadDetail(page - 1)} /> : null}
+            <Spacer />
+            {detail?.hasNextPage ? <Button title="下一页" action={() => loadDetail(page + 1)} /> : null}
+          </HStack>
+        </Section>
+      ) : null}
+    </List>
   )
 }

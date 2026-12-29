@@ -348,30 +348,34 @@ export async function fetchThreads(
     }
   }
 
-  const html = await fetchHtml(`${baseUrl}/forum.php?mod=forumdisplay&fid=${fid}&page=${page}&mobile=2`)
+function extractThreadsFromHtml(html: string, baseUrl: string): ThreadSummary[] {
   const threads: ThreadSummary[] = []
   const seen = new Set<string>()
+  const hrefPattern =
+    /href=["']([^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*)["'][^>]*>([\s\S]*?)<\/a>/i
 
-  // 优先匹配 Discuz 触屏版列表项 <li>...</li>
-  const liRegex = /<li\b[^>]*>([\s\S]*?)<\/li>/gi
-  let liMatch: RegExpExecArray | null
-  while ((liMatch = liRegex.exec(html)) !== null) {
-    const block = liMatch[1]
-    const linkMatch = block.match(
-      /href=["'][^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*["'][^>]*>([\s\S]*?)<\/a>/i
-    )
+  // 优先匹配 Discuz 触屏版列表项 <li>...</li> 或 PC 版 <tbody id="normalthread_...">
+  const itemRegex = /<(?:li\b[^>]*>|tbody\b[^>]*id=["']normalthread_\d+["'][^>]*>)([\s\S]*?)<\/(?:li|tbody)>/gi
+  let itemMatch: RegExpExecArray | null
+  while ((itemMatch = itemRegex.exec(html)) !== null) {
+    const block = itemMatch[1]
+    const linkMatch = block.match(hrefPattern)
     if (!linkMatch) continue
-    const tid = linkMatch[1]
-    const title = stripTags(linkMatch[2]).replace(/\s+/g, " ").trim()
+    const rawHref = decodeHtmlEntities(linkMatch[1])
+    const tid = linkMatch[2]
+    const title = stripTags(linkMatch[3]).replace(/\s+/g, " ").trim()
     if (!tid || !title || seen.has(tid)) continue
 
-    const authorMatch = block.match(/class=["'][^"']*\bby\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
-    const numMatch = block.match(/class=["'][^"']*\bnum\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
+    const authorMatch =
+      block.match(/class=["'][^"']*\bby\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:span|td)>/i) ||
+      block.match(/<cite>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
+    const numMatch = block.match(/class=["'][^"']*\bnum\b[^"']*["'][^>]*>([\s\S]*?)<\/(?:span|td)>/i)
 
     seen.add(tid)
     threads.push({
       tid,
       title,
+      url: resolveUrl(rawHref, baseUrl),
       author: authorMatch ? stripTags(authorMatch[1]) || "论坛用户" : "论坛用户",
       replies: numMatch ? stripTags(numMatch[1]) || "-" : "-",
     })
@@ -379,28 +383,120 @@ export async function fetchThreads(
 
   // 兜底：匹配任意 viewthread / thread- 链接
   if (threads.length === 0) {
-    const threadRegex =
-      /href=["'][^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi
+    const threadRegex = new RegExp(hrefPattern.source, "gi")
     let match: RegExpExecArray | null
     while ((match = threadRegex.exec(html)) !== null) {
-      const tid = match[1]
-      const title = stripTags(match[2]).replace(/\s+/g, " ").trim()
+      const rawHref = decodeHtmlEntities(match[1])
+      const tid = match[2]
+      const title = stripTags(match[3]).replace(/\s+/g, " ").trim()
       if (!tid || !title || seen.has(tid)) continue
       seen.add(tid)
       threads.push({
         tid,
         title,
+        url: resolveUrl(rawHref, baseUrl),
         author: "论坛用户",
         replies: "-",
       })
     }
   }
 
-  const hasNextPage = new RegExp(`page=${page + 1}\\b`, "i").test(html)
+  return threads
+}
+
+export async function fetchThreads(
+  fid: string,
+  page = 1
+): Promise<{ threads: ThreadSummary[]; hasNextPage: boolean; isDemo: boolean }> {
+  const baseUrl = getForumBaseUrl()
+  if (!baseUrl) {
+    return {
+      threads: DEMO_THREADS[fid] || DEMO_THREADS["2"],
+      hasNextPage: false,
+      isDemo: true,
+    }
+  }
+
+  let html = await fetchHtml(`${baseUrl}/forum.php?mod=forumdisplay&fid=${fid}&page=${page}&mobile=2`)
+  let threads = extractThreadsFromHtml(html, baseUrl)
+
+  if (threads.length === 0) {
+    html = await fetchHtml(`${baseUrl}/forum.php?mod=forumdisplay&fid=${fid}&page=${page}`)
+    threads = extractThreadsFromHtml(html, baseUrl)
+  }
+
+  const hasNextPage =
+    new RegExp(`page=${page + 1}\\b`, "i").test(html) ||
+    new RegExp(`forum-${fid}-${page + 1}\\.html`, "i").test(html)
   return { threads, hasNextPage, isDemo: false }
 }
 
-export async function fetchThreadDetail(tid: string, page = 1): Promise<ThreadDetail> {
+function extractBalancedTagInner(html: string, startTagRegex: RegExp, tagName: "div" | "td"): string {
+  const match = startTagRegex.exec(html)
+  if (!match) return ""
+  const contentStart = match.index + match[0].length
+  const tokenRegex = new RegExp(`<(\\/?)${tagName}\\b[^>]*>`, "gi")
+  tokenRegex.lastIndex = contentStart
+
+  let depth = 1
+  let tagMatch: RegExpExecArray | null
+  while ((tagMatch = tokenRegex.exec(html)) !== null) {
+    depth += tagMatch[1] === "/" ? -1 : 1
+    if (depth === 0) {
+      return html.slice(contentStart, tagMatch.index)
+    }
+  }
+  return html.slice(contentStart, Math.min(html.length, contentStart + 12000))
+}
+
+function extractPostsFromHtml(html: string, tid: string, page: number, baseUrl: string): ThreadDetail["posts"] {
+  const posts: ThreadDetail["posts"] = []
+
+  const postSplitRegex = /<div\b[^>]*(?:class=["'][^"']*\bplc\b[^"']*["']|id=["']post_\d+["'])[^>]*>/gi
+  const indices: number[] = []
+  let splitMatch: RegExpExecArray | null
+  while ((splitMatch = postSplitRegex.exec(html)) !== null) {
+    indices.push(splitMatch.index)
+  }
+
+  for (let i = 0; i < indices.length; i += 1) {
+    const start = indices[i]
+    const end = i + 1 < indices.length ? indices[i + 1] : html.length
+    const chunk = html.slice(start, end)
+
+    const msgHtml =
+      extractBalancedTagInner(chunk, /<div\b[^>]*class=["'][^"']*\bmessage\b[^"']*["'][^>]*>/i, "div") ||
+      extractBalancedTagInner(chunk, /<td\b[^>]*class=["'][^"']*\bt_f\b[^"']*["'][^>]*>/i, "td") ||
+      extractBalancedTagInner(chunk, /<div\b[^>]*id=["']postmessage_\d+["'][^>]*>/i, "div")
+
+    if (!msgHtml) continue
+
+    const authorMatch =
+      chunk.match(/<a\b[^>]*class=["'][^"']*\bblue\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i) ||
+      chunk.match(/<div\b[^>]*class=["'][^"']*\bauthi\b[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
+    const floorMatch = chunk.match(/<em>\s*([^<]{1,12})\s*<\/em>/i)
+    const timeMatch = chunk.match(/\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}/)
+
+    const blocks = parseHtmlToBlocks(msgHtml, baseUrl)
+    if (blocks.length === 0) continue
+
+    posts.push({
+      pid: `${tid}-${page}-${i}`,
+      author: authorMatch ? stripTags(authorMatch[1]) || "匿名用户" : "匿名用户",
+      floor: floorMatch ? stripTags(floorMatch[1]) : `${i + 1}楼`,
+      time: timeMatch ? timeMatch[0] : "",
+      blocks,
+    })
+  }
+
+  return posts
+}
+
+export async function fetchThreadDetail(
+  tid: string,
+  page = 1,
+  threadUrl?: string
+): Promise<ThreadDetail> {
   const baseUrl = getForumBaseUrl()
   if (!baseUrl) {
     return {
@@ -431,66 +527,54 @@ export async function fetchThreadDetail(tid: string, page = 1): Promise<ThreadDe
     }
   }
 
-  const html = await fetchHtml(`${baseUrl}/forum.php?mod=viewthread&tid=${tid}&page=${page}&mobile=2`)
+  const candidateUrls: string[] = []
+  if (page === 1 && threadUrl) {
+    candidateUrls.push(threadUrl)
+  }
+  candidateUrls.push(`${baseUrl}/forum.php?mod=viewthread&tid=${tid}&page=${page}&mobile=2`)
+  candidateUrls.push(`${baseUrl}/forum.php?mod=viewthread&tid=${tid}&page=${page}`)
+
+  let html = ""
+  let lastErr: unknown = null
+  let posts: ThreadDetail["posts"] = []
+
+  for (const targetUrl of candidateUrls) {
+    try {
+      html = await fetchHtml(targetUrl)
+      posts = extractPostsFromHtml(html, tid, page, baseUrl)
+      if (posts.length > 0) break
+    } catch (err) {
+      lastErr = err
+    }
+  }
+
+  if (!html && lastErr) {
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr))
+  }
+
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
   const title = titleMatch ? stripTags(titleMatch[1]).replace(/\s*-\s*Powered by Discuz!.*$/i, "") : `帖子 #${tid}`
 
-  const posts: ThreadDetail["posts"] = []
-
-  // 1. 尝试按 Discuz 触屏版楼层容器 <div class="plc cl" id="pid..."> 或 <div id="post_..."> 拆楼
-  const postSplitRegex = /<div\b[^>]*(?:class=["'][^"']*\bplc\b[^"']*["']|id=["']post_\d+["'])[^>]*>/gi
-  const indices: number[] = []
-  let splitMatch: RegExpExecArray | null
-  while ((splitMatch = postSplitRegex.exec(html)) !== null) {
-    indices.push(splitMatch.index)
-  }
-
-  for (let i = 0; i < indices.length; i += 1) {
-    const start = indices[i]
-    const end = i + 1 < indices.length ? indices[i + 1] : html.length
-    const chunk = html.slice(start, end)
-
-    const msgMatch =
-      chunk.match(/<div\b[^>]*class=["'][^"']*\bmessage\b[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*(?:<div|<\/div>|$)/i) ||
-      chunk.match(/<td\b[^>]*class=["'][^"']*\bt_f\b[^"']*["'][^>]*>([\s\S]*?)<\/td>/i)
-
-    if (!msgMatch) continue
-
-    const authorMatch = chunk.match(/<a\b[^>]*class=["'][^"']*\bblue\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i)
-      || chunk.match(/<div\b[^>]*class=["'][^"']*\bauthi\b[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
-    const floorMatch = chunk.match(/<em>\s*([^<]{1,12})\s*<\/em>/i)
-    const timeMatch = chunk.match(/\d{4}-\d{1,2}-\d{1,2}\s+\d{1,2}:\d{2}/)
-
-    const blocks = parseHtmlToBlocks(msgMatch[1], baseUrl)
-    if (blocks.length === 0) continue
-
-    posts.push({
-      pid: `${tid}-${page}-${i}`,
-      author: authorMatch ? stripTags(authorMatch[1]) || "匿名用户" : "匿名用户",
-      floor: floorMatch ? stripTags(floorMatch[1]) : `${i + 1}楼`,
-      time: timeMatch ? timeMatch[0] : "",
-      blocks,
-    })
-  }
-
-  // 2. 兜底提取整个 <body>
+  // 兜底提取（限制最多 40 块，防止整页 DOM 过大导致卡顿）
   if (posts.length === 0) {
     const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i)
     const bodyHtml = bodyMatch ? bodyMatch[1] : html
-    const blocks = parseHtmlToBlocks(bodyHtml, baseUrl)
+    const blocks = parseHtmlToBlocks(bodyHtml, baseUrl).slice(0, 40)
     posts.push({
       pid: `${tid}-p${page}`,
-      author: "正文解析结果",
+      author: `兜底解析（${title}）`,
       floor: `第 ${page} 页`,
       time: "",
-      blocks: blocks.length > 0 ? blocks : [{ type: "text", text: "未提取到正文内容" }],
+      blocks: blocks.length > 0 ? blocks : [{ type: "text", text: `未提取到正文内容（页面标题: ${title}）` }],
     })
   }
 
   return {
     tid,
     title,
-    hasNextPage: new RegExp(`page=${page + 1}\\b`, "i").test(html),
+    hasNextPage:
+      new RegExp(`page=${page + 1}\\b`, "i").test(html) ||
+      new RegExp(`thread-${tid}-${page + 1}-`, "i").test(html),
     posts,
   }
 }

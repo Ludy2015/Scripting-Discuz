@@ -8,6 +8,7 @@ export interface ForumSection {
 export interface ThreadSummary {
   tid: string
   title: string
+  url?: string
   author: string
   replies: string
   views?: string
