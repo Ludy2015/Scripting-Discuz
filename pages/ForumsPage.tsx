@@ -6,6 +6,7 @@ import {
   Navigation,
   NavigationLink,
   NavigationStack,
+  ProgressView,
   Section,
   Spacer,
   Text,
@@ -22,6 +23,7 @@ import {
   setFetchMode,
   setForumCharset,
   setForumCookie,
+  syncGroupedCategoriesFromHome,
 } from "../services/discuz"
 import type { ForumCategory } from "../types/forum"
 import { CategoryManagePage } from "./CategoryManagePage"
@@ -34,6 +36,7 @@ export function ForumsPage() {
   const [useWebView, setUseWebView] = useState(getFetchMode() === "webview")
   const [useGbk, setUseGbk] = useState(getForumCharset() === "gbk")
   const [showSettings, setShowSettings] = useState(false)
+  const [syncing, setSyncing] = useState(false)
   const [statusMsg, setStatusMsg] = useState("")
 
   const handleSaveConfig = () => {
@@ -50,9 +53,37 @@ export function ForumsPage() {
       if (capturedCookie) {
         setCookieInput(capturedCookie)
       }
-      setStatusMsg("网页认证完成，请点击分类进入浏览")
+      setStatusMsg("网页认证完成，可点「同步分组」或点击分类进入")
     } catch (err) {
       setStatusMsg(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  const handleSyncGrouped = async () => {
+    if (syncing) return
+    setSyncing(true)
+    setStatusMsg("")
+    try {
+      const next = await syncGroupedCategoriesFromHome()
+      setCategories(next)
+      setStatusMsg(`已按分组同步 ${next.length} 个版块`)
+    } catch (err) {
+      setStatusMsg(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSyncing(false)
+    }
+  }
+
+  const groupedList: { groupName: string; items: ForumCategory[] }[] = []
+  const groupIndexMap = new Map<string, number>()
+  for (const cat of categories) {
+    const groupName = cat.group || "默认分组"
+    const idx = groupIndexMap.get(groupName)
+    if (idx === undefined) {
+      groupIndexMap.set(groupName, groupedList.length)
+      groupedList.push({ groupName, items: [cat] })
+    } else {
+      groupedList[idx].items.push(cat)
     }
   }
 
@@ -65,6 +96,7 @@ export function ForumsPage() {
         toolbar={{
           cancellationAction: <Button title="关闭" action={() => dismiss()} />,
           topBarTrailing: [
+            <Button title="同步分组" action={handleSyncGrouped} />,
             <Button title="网页认证" action={handleOpenWebAuth} />,
             <Button title={showSettings ? "收起" : "设置"} action={() => setShowSettings(!showSettings)} />,
           ],
@@ -92,6 +124,15 @@ export function ForumsPage() {
           </Section>
         ) : null}
 
+        {syncing ? (
+          <Section>
+            <HStack spacing={10}>
+              <ProgressView />
+              <Text foregroundStyle="secondary">正在按分组抓取论坛主页...</Text>
+            </HStack>
+          </Section>
+        ) : null}
+
         {statusMsg ? (
           <Section>
             <Text font="caption" foregroundStyle="secondary">
@@ -100,22 +141,24 @@ export function ForumsPage() {
           </Section>
         ) : null}
 
-        <Section header={<Text>分类列表</Text>}>
-          {categories.map((category) => (
-            <NavigationLink
-              key={category.id}
-              destination={<ThreadListPage category={category} />}
-            >
-              <HStack spacing={10}>
-                <Image systemName={category.icon || "folder.fill"} foregroundStyle="systemBlue" />
-                <Text font="headline" foregroundStyle="primary">
-                  {category.name}
-                </Text>
-                <Spacer />
-              </HStack>
-            </NavigationLink>
-          ))}
-        </Section>
+        {groupedList.map((group) => (
+          <Section key={group.groupName} header={<Text>{group.groupName}</Text>}>
+            {group.items.map((category) => (
+              <NavigationLink
+                key={category.id}
+                destination={<ThreadListPage category={category} />}
+              >
+                <HStack spacing={10}>
+                  <Image systemName={category.icon || "folder.fill"} foregroundStyle="systemBlue" />
+                  <Text font="headline" foregroundStyle="primary">
+                    {category.name}
+                  </Text>
+                  <Spacer />
+                </HStack>
+              </NavigationLink>
+            ))}
+          </Section>
+        ))}
 
         <Section>
           <NavigationLink

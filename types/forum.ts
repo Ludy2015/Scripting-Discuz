@@ -3,6 +3,7 @@ export interface ForumCategory {
   name: string
   url: string
   icon?: string
+  group?: string
 }
 
 export interface ThreadSummary {

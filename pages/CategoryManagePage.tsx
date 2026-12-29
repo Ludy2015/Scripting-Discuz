@@ -29,6 +29,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
   const [editingId, setEditingId] = useState<string | undefined>(undefined)
   const [nameInput, setNameInput] = useState("")
   const [fidInput, setFidInput] = useState("")
+  const [groupInput, setGroupInput] = useState("")
   const [selectedIcon, setSelectedIcon] = useState("folder.fill")
   const [msg, setMsg] = useState("")
 
@@ -36,6 +37,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
     setEditingId(undefined)
     setNameInput("")
     setFidInput("")
+    setGroupInput("")
     setSelectedIcon("folder.fill")
   }
 
@@ -47,6 +49,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
         name: nameInput,
         fid: fidInput,
         icon: selectedIcon,
+        group: groupInput,
       })
       setCategories(next)
       onCategoriesChange(next)
@@ -62,6 +65,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
     setEditingId(item.id)
     setNameInput(item.name)
     setFidInput(item.id)
+    setGroupInput(item.group || "")
     setSelectedIcon(item.icon || "folder.fill")
   }
 
@@ -103,6 +107,12 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
           prompt="例如：95"
           value={fidInput}
           onChanged={setFidInput}
+        />
+        <TextField
+          title="分组名称"
+          prompt="可选，例如：综合区"
+          value={groupInput}
+          onChanged={setGroupInput}
         />
         <VStack alignment="leading" spacing={8}>
           <Text font="caption" foregroundStyle="secondary">
@@ -158,7 +168,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
                 {item.name}
               </Text>
               <Text font="caption" foregroundStyle="secondary">
-                FID: {item.id}
+                {item.group || "默认分组"} · FID: {item.id}
               </Text>
             </VStack>
             <Spacer />

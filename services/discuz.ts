@@ -23,6 +23,7 @@ export const PRESET_CATEGORIES: ForumCategory[] = [
     name: "综合讨论区",
     url: "https://www.sehuatang.net/forum.php?mod=forumdisplay&fid=95&mobile=2",
     icon: "folder.fill",
+    group: "默认分组",
   },
 ]
 
@@ -133,10 +134,12 @@ export function upsertCategory(params: {
   name: string
   fid: string
   icon?: string
+  group?: string
 }): ForumCategory[] {
   const name = params.name.trim()
   const fid = params.fid.trim()
   const icon = (params.icon || "folder.fill").trim()
+  const group = (params.group || "").trim() || "默认分组"
 
   if (!name) throw new Error("请输入分类名称")
   if (!/^\d+$/.test(fid)) throw new Error("FID 必须是数字")
@@ -147,6 +150,7 @@ export function upsertCategory(params: {
     name,
     url: buildCategoryUrl(fid),
     icon,
+    group,
   }
 
   let next: ForumCategory[]
@@ -182,6 +186,77 @@ export function moveCategory(id: string, direction: "up" | "down"): ForumCategor
   list[targetIndex] = temp
   saveCategories(list)
   return list
+}
+
+function extractGroupForums(containerHtml: string, groupName: string, seen: Set<string>): ForumCategory[] {
+  const items: ForumCategory[] = []
+  const linkRegex =
+    /<a\b[^>]*href=["'][^"']*(?:forum\.php\?mod=forumdisplay&(?:amp;)?fid=|forum-)(\d+)(?:-\d+\.html)?[^"']*["'][^>]*>([\s\S]*?)<\/a>/gi
+  let match: RegExpExecArray | null
+  while ((match = linkRegex.exec(containerHtml)) !== null) {
+    const fid = match[1]
+    const rawName = stripTags(match[2]).split("\n")[0]?.trim() || ""
+    // 过滤纯数字、今日发帖数字角标或过短无意义文本
+    if (!fid || !rawName || /^\d+$/.test(rawName) || seen.has(fid)) continue
+    seen.add(fid)
+    items.push({
+      id: fid,
+      name: rawName,
+      url: buildCategoryUrl(fid),
+      icon: "folder.fill",
+      group: groupName,
+    })
+  }
+  return items
+}
+
+/**
+ * 从 forum.php 首页按分区/分组精准抓取版块名称与 fid，并同步到本地分类
+ */
+export async function syncGroupedCategoriesFromHome(): Promise<ForumCategory[]> {
+  const baseUrl = getForumBaseUrl()
+  const result: ForumCategory[] = []
+  const seen = new Set<string>()
+
+  // 1. 优先尝试触屏版 ?mobile=2 的分区结构
+  let html = await fetchHtml(`${baseUrl}/forum.php?mobile=2`)
+  const mobileGroupRegex = /<div\b[^>]*class=["'][^"']*\bsubforumshow\b[^"']*["'][^>]*>([\s\S]*?)<\/div>\s*<div\b[^>]*id=["']sub_forum_\d+["'][^>]*>([\s\S]*?)<\/div>/gi
+  let mMatch: RegExpExecArray | null
+  while ((mMatch = mobileGroupRegex.exec(html)) !== null) {
+    const groupName = stripTags(mMatch[1]).replace(/\s+/g, " ").trim() || "默认分组"
+    const subItems = extractGroupForums(mMatch[2], groupName, seen)
+    result.push(...subItems)
+  }
+
+  // 2. 若触屏版未命中分区结构，回退抓取 PC 版 forum.php 的分区 <div class="bm bmw ...">
+  if (result.length === 0) {
+    html = await fetchHtml(`${baseUrl}/forum.php`)
+    const pcGroupRegex = /<div\b[^>]*class=["'][^"']*\bbm\s+bmw\b[^"']*["'][^>]*>([\s\S]*?)<div\b[^>]*id=["']category_\d+["'][^>]*>([\s\S]*?)<\/div>\s*<\/div>/gi
+    let pMatch: RegExpExecArray | null
+    while ((pMatch = pcGroupRegex.exec(html)) !== null) {
+      const titleMatch = pMatch[1].match(/<h2[^>]*>([\s\S]*?)<\/h2>/i)
+      const groupName = titleMatch ? stripTags(titleMatch[1]).trim() : "默认分组"
+      // PC 版每个版块标题通常在 <dt> 或 <h2> 里，避免抓到最后回复帖子的链接
+      const dtRegex = /<(?:dt|h2)\b[^>]*>([\s\S]*?)<\/(?:dt|h2)>/gi
+      let dtMatch: RegExpExecArray | null
+      const dtHtmlList: string[] = []
+      while ((dtMatch = dtRegex.exec(pMatch[2])) !== null) {
+        dtHtmlList.push(dtMatch[1])
+      }
+      const scope = dtHtmlList.length > 0 ? dtHtmlList.join("\n") : pMatch[2]
+      const subItems = extractGroupForums(scope, groupName, seen)
+      result.push(...subItems)
+    }
+  }
+
+  if (result.length === 0) {
+    const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
+    const pageTitle = titleMatch ? stripTags(titleMatch[1]) : "未知标题"
+    throw new Error(`未能按分组提取版块（页面标题: ${pageTitle}），请先点「网页认证」`)
+  }
+
+  saveCategories(result)
+  return result
 }
 
 interface WebViewControllerLike {
