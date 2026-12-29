@@ -400,11 +400,19 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
       const text = stripTags(fragment)
       if (text) blocks.push({ type: "code", text })
     } else if (/^<img/i.test(fragment)) {
-      const srcMatch = fragment.match(/(?:file|zoomfile|data-original|src)=["']([^"']+)["']/i)
-      const altMatch = fragment.match(/alt=["']([^"']*)["']/i)
-      const rawSrc = srcMatch?.[1] || ""
-      // 过滤系统表情小图标与占位图
-      if (rawSrc && !/static\/image\/(?:smiley|common\/none)/i.test(rawSrc)) {
+      const pickAttr = (attr: string) => {
+        const m = fragment.match(new RegExp(`\\b${attr}=["']([^"']+)["']`, "i"))
+        return m?.[1] || ""
+      }
+      const candidates = [
+        pickAttr("zoomfile"),
+        pickAttr("file"),
+        pickAttr("data-original"),
+        pickAttr("src"),
+      ].filter((u) => u && !/static\/image\/(?:smiley|common\/none|common\/loading)/i.test(u))
+      const rawSrc = candidates[0] || ""
+      const altMatch = fragment.match(/\balt=["']([^"']*)["']/i)
+      if (rawSrc) {
         blocks.push({
           type: "image",
           url: resolveUrl(rawSrc, origin),

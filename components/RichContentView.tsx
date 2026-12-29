@@ -11,7 +11,7 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
   const [downloading, setDownloading] = useState(false)
   const [errorMsg, setErrorMsg] = useState("")
 
-  const triggerFallbackDownload = () => {
+  const triggerFallbackDownload = (nativeErr?: unknown) => {
     if (downloading || fallbackPath || errorMsg) return
     setDownloading(true)
     downloadImageToTemp(url)
@@ -19,7 +19,9 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
         setFallbackPath(path)
       })
       .catch((err) => {
-        setErrorMsg(err instanceof Error ? err.message : String(err))
+        const fetchErr = err instanceof Error ? err.message : String(err)
+        const rawErr = nativeErr ? ` | 原生:${String(nativeErr)}` : ""
+        setErrorMsg(`${fetchErr}${rawErr}`)
       })
       .finally(() => {
         setDownloading(false)
@@ -32,7 +34,7 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
         filePath={fallbackPath}
         resizable
         scaleToFit
-        frame={{ maxWidth: 340, maxHeight: 260 }}
+        frame={{ maxWidth: 340, height: 220 }}
         clipShape={{ type: "rect", cornerRadius: 8 }}
       />
     )
@@ -64,9 +66,9 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
       placeholder={<ProgressView />}
       resizable
       scaleToFit
-      frame={{ maxWidth: 340, maxHeight: 260 }}
+      frame={{ maxWidth: 340, height: 220 }}
       clipShape={{ type: "rect", cornerRadius: 8 }}
-      onError={() => triggerFallbackDownload()}
+      onError={(err) => triggerFallbackDownload(err)}
     />
   )
 }
