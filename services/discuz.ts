@@ -542,28 +542,32 @@ function appendPageToUrl(baseCategoryUrl: string, page: number): string {
   return `${baseCategoryUrl}${baseCategoryUrl.includes("?") ? "&" : "?"}page=${page}`
 }
 
-/**
- * 抓取分类帖子列表：只提取标题、作者、时间
- */
-export async function fetchCategoryThreads(
-  categoryUrl: string,
-  page = 1
-): Promise<{ threads: ThreadSummary[]; hasNextPage: boolean }> {
-  const origin = getOrigin(categoryUrl)
-  const targetUrl = appendPageToUrl(categoryUrl, page)
-  const html = await fetchHtml(targetUrl)
-
-  const listScope =
-    extractBalancedTagInner(html, /<div\b[^>]*(?:class|id)=["'][^"']*\bthreadlist\b[^"']*["'][^>]*>/i, "div") ||
-    html
-      .replace(/<header[\s\S]*?<\/header>/gi, "")
-      .replace(/<nav[\s\S]*?<\/nav>/gi, "")
-      .replace(/<footer[\s\S]*?<\/footer>/gi, "")
-
+function extractThreadsFromScope(listScope: string, origin: string): ThreadSummary[] {
   const threads: ThreadSummary[] = []
   const seen = new Set<string>()
   const hrefPattern =
-    /href=["']([^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*)["'][^>]*>([\s\S]*?)<\/a>/i
+    /href=["']([^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*)["']([^>]*)>([\s\S]*?)<\/a>/gi
+
+  const pickBestThreadLink = (block: string) => {
+    hrefPattern.lastIndex = 0
+    let best: { href: string; tid: string; title: string; score: number } | null = null
+    let m: RegExpExecArray | null
+    while ((m = hrefPattern.exec(block)) !== null) {
+      const href = m[1]
+      const tid = m[2]
+      const attrs = m[3] || ""
+      const rawTitle = stripTags(m[4]).replace(/\s+/g, " ").trim()
+      if (!tid || !rawTitle || /^\d+$/.test(rawTitle)) continue
+      if (/^(?:New|Hot|置顶|精华|图片|附件|预览)$/i.test(rawTitle)) continue
+
+      let score = rawTitle.length
+      if (/\bxst\b/i.test(attrs)) score += 1000
+      if (!best || score > best.score) {
+        best = { href, tid, title: rawTitle, score }
+      }
+    }
+    return best
+  }
 
   // 1. 触屏版 <li> 列表项或 PC 版 <tbody id="normalthread_...">
   const itemRegex =
@@ -571,12 +575,8 @@ export async function fetchCategoryThreads(
   let itemMatch: RegExpExecArray | null
   while ((itemMatch = itemRegex.exec(listScope)) !== null) {
     const block = itemMatch[1]
-    const linkMatch = block.match(hrefPattern)
-    if (!linkMatch) continue
-
-    const tid = linkMatch[2]
-    const title = stripTags(linkMatch[3]).replace(/\s+/g, " ").trim()
-    if (!tid || !title || seen.has(tid) || /^\d+$/.test(title)) continue
+    const best = pickBestThreadLink(block)
+    if (!best || seen.has(best.tid)) continue
 
     const byMatch = block.match(/<span\b[^>]*class=["'][^"']*\bby\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
     const citeMatch = block.match(/<cite>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
@@ -587,23 +587,23 @@ export async function fetchCategoryThreads(
       author = author.replace(time, "").trim()
     }
 
-    seen.add(tid)
+    seen.add(best.tid)
     threads.push({
-      tid,
-      title,
-      url: resolveUrl(linkMatch[1], origin),
+      tid: best.tid,
+      title: best.title,
+      url: resolveUrl(best.href, origin),
       author: author || "匿名",
       time: time || "",
     })
   }
 
-  // 2. 兜底：若列表非 <li> 结构（如 <div>/<tr> 卡片），直接提取帖子链接
+  // 2. 兜底：若列表非 <li> 结构（如 <div>/<tr> 卡片），直接提取带有效标题的帖子链接
   if (threads.length === 0) {
-    const linkRegex = new RegExp(hrefPattern.source, "gi")
+    hrefPattern.lastIndex = 0
     let match: RegExpExecArray | null
-    while ((match = linkRegex.exec(listScope)) !== null) {
+    while ((match = hrefPattern.exec(listScope)) !== null) {
       const tid = match[2]
-      const title = stripTags(match[3]).replace(/\s+/g, " ").trim()
+      const title = stripTags(match[4]).replace(/\s+/g, " ").trim()
       if (!tid || !title || seen.has(tid) || /^\d+$/.test(title) || title.length < 2) continue
       seen.add(tid)
       threads.push({
@@ -613,6 +613,44 @@ export async function fetchCategoryThreads(
         author: "论坛用户",
         time: "",
       })
+    }
+  }
+
+  return threads
+}
+
+/**
+ * 抓取分类帖子列表：只提取标题、作者、时间（支持封面图多链接与 PC 版回退）
+ */
+export async function fetchCategoryThreads(
+  categoryUrl: string,
+  page = 1
+): Promise<{ threads: ThreadSummary[]; hasNextPage: boolean }> {
+  const origin = getOrigin(categoryUrl)
+  const targetUrl = appendPageToUrl(categoryUrl, page)
+  let html = await fetchHtml(targetUrl)
+
+  const getListScope = (sourceHtml: string) =>
+    extractBalancedTagInner(sourceHtml, /<div\b[^>]*(?:class|id)=["'][^"']*\bthreadlist\b[^"']*["'][^>]*>/i, "div") ||
+    sourceHtml
+      .replace(/<header[\s\S]*?<\/header>/gi, "")
+      .replace(/<nav[\s\S]*?<\/nav>/gi, "")
+      .replace(/<footer[\s\S]*?<\/footer>/gi, "")
+
+  let threads = extractThreadsFromScope(getListScope(html), origin)
+
+  // 若触屏版提取条数过少，自动尝试去掉 mobile=2 抓 PC 版列表（兼容视频/图片封面流模板）
+  if (threads.length < 5 && /[?&]mobile=2/i.test(targetUrl)) {
+    const pcUrl = targetUrl.replace(/([?&])mobile=2(&|$)/i, "$1").replace(/[?&]$/, "")
+    try {
+      const pcHtml = await fetchHtml(pcUrl)
+      const pcThreads = extractThreadsFromScope(getListScope(pcHtml), origin)
+      if (pcThreads.length > threads.length) {
+        html = pcHtml
+        threads = pcThreads
+      }
+    } catch {
+      // 忽略回退异常
     }
   }
 

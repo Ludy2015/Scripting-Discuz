@@ -4,6 +4,14 @@ interface VideoPlayerBoxProps {
   videoUrl: string
 }
 
+const EXTERNAL_PLAYERS: { name: string; buildUrl: (videoUrl: string) => string }[] = [
+  { name: "Infuse", buildUrl: (u) => `infuse://x-callback-url/play?url=${encodeURIComponent(u)}` },
+  { name: "VLC", buildUrl: (u) => `vlc-x-callback://x-callback-url/stream?url=${encodeURIComponent(u)}` },
+  { name: "nPlayer", buildUrl: (u) => `nplayer-${u}` },
+  { name: "VidHub", buildUrl: (u) => `open-vidhub://x-callback-url/open?url=${encodeURIComponent(u)}` },
+  { name: "SenPlayer", buildUrl: (u) => `senplayer://x-callback-url/play?url=${encodeURIComponent(u)}` },
+]
+
 export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
   const [playing, setPlaying] = useState(false)
   const [copied, setCopied] = useState(false)
@@ -37,7 +45,7 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
     }
   }
 
-  const handleCopyUrl = async () => {
+  const copyVideoUrl = async (silent = false) => {
     try {
       const pasteboard = (globalThis as Record<string, unknown>).Pasteboard as
         | { setString?: (value: string) => Promise<void> }
@@ -45,18 +53,44 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
       if (pasteboard && typeof pasteboard.setString === "function") {
         await pasteboard.setString(videoUrl)
         setCopied(true)
-        const dialog = (globalThis as Record<string, unknown>).Dialog as
-          | { alert?: (opts: { title?: string; message: string }) => Promise<void> }
-          | undefined
-        if (dialog && typeof dialog.alert === "function") {
-          await dialog.alert({
-            title: "已复制",
-            message: "视频播放地址已复制到粘贴板",
-          })
+        if (!silent) {
+          const dialog = (globalThis as Record<string, unknown>).Dialog as
+            | { alert?: (opts: { title?: string; message: string }) => Promise<void> }
+            | undefined
+          if (dialog && typeof dialog.alert === "function") {
+            await dialog.alert({
+              title: "已复制",
+              message: "视频播放地址已复制到粘贴板",
+            })
+          }
         }
       }
     } catch {
       // 忽略异常
+    }
+  }
+
+  const handleOpenExternalPlayer = async (playerName: string, schemeUrl: string) => {
+    try {
+      const safari = (globalThis as Record<string, unknown>).Safari as
+        | { openURL?: (url: string) => Promise<boolean> }
+        | undefined
+      if (safari && typeof safari.openURL === "function") {
+        const opened = await safari.openURL(schemeUrl)
+        if (opened) return
+      }
+      await copyVideoUrl(true)
+      const dialog = (globalThis as Record<string, unknown>).Dialog as
+        | { alert?: (opts: { title?: string; message: string }) => Promise<void> }
+        | undefined
+      if (dialog && typeof dialog.alert === "function") {
+        await dialog.alert({
+          title: `未打开 ${playerName}`,
+          message: "可能未安装该播放器，已自动复制视频播放地址到粘贴板",
+        })
+      }
+    } catch {
+      await copyVideoUrl(false)
     }
   }
 
@@ -71,8 +105,22 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
       <HStack spacing={12}>
         <Button title={playing ? "暂停" : "播放"} action={handleTogglePlay} />
         <Spacer />
-        <Button title={copied ? "已复制地址" : "复制视频地址"} action={handleCopyUrl} />
+        <Button title={copied ? "已复制地址" : "复制视频地址"} action={() => copyVideoUrl(false)} />
       </HStack>
+      <VStack alignment="leading" spacing={6}>
+        <Text font="caption" foregroundStyle="secondary">
+          使用第三方播放器打开：
+        </Text>
+        <HStack spacing={10}>
+          {EXTERNAL_PLAYERS.map((item) => (
+            <Button
+              key={item.name}
+              title={item.name}
+              action={() => handleOpenExternalPlayer(item.name, item.buildUrl(videoUrl))}
+            />
+          ))}
+        </HStack>
+      </VStack>
     </VStack>
   )
 }
