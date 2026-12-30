@@ -12,7 +12,7 @@ import {
   useState,
 } from "scripting"
 import { ContentBlockRow } from "../components/RichContentView"
-import { fetchThreadMainPost } from "../services/discuz"
+import { fetchThreadMainPost, isFavoriteThread, toggleFavoriteThread } from "../services/discuz"
 import { openAttachmentInBrowser } from "../services/imageCache"
 import type { ThreadMainPost } from "../types/forum"
 
@@ -26,6 +26,7 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [post, setPost] = useState<ThreadMainPost | null>(null)
+  const [favorited, setFavorited] = useState<boolean>(isFavoriteThread(tid))
 
   const loadMainPost = async () => {
     setLoading(true)
@@ -48,6 +49,17 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
     }
   }
 
+  const handleToggleFavorite = () => {
+    const res = toggleFavoriteThread({
+      tid,
+      title: post?.title || initialTitle,
+      url: threadUrl,
+      author: post?.author || "楼主",
+      time: post?.time || "",
+    })
+    setFavorited(res.added)
+  }
+
   useEffect(() => {
     loadMainPost()
   }, [tid, threadUrl])
@@ -59,11 +71,17 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
       refreshable={loadMainPost}
       toolbarVisibility={{ visibility: "hidden", bars: ["tabBar"] }}
       toolbar={{
-        topBarTrailing: (
+        topBarTrailing: [
+          <Button action={handleToggleFavorite}>
+            <Image
+              systemName={favorited ? "star.fill" : "star"}
+              foregroundStyle={favorited ? "systemOrange" : "systemBlue"}
+            />
+          </Button>,
           <Button action={handleOpenInBrowser}>
             <Image systemName="safari" />
-          </Button>
-        ),
+          </Button>,
+        ],
       }}
     >
       {loading && !post ? (

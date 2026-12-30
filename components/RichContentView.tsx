@@ -250,6 +250,64 @@ function AttachmentLinkBlock({ text, url }: { text: string; url: string }) {
   )
 }
 
+function MagnetLinkBlock({ url }: { url: string }) {
+  const [copied, setCopied] = useState(false)
+
+  const handleCopyMagnet = async () => {
+    try {
+      const pasteboard = (globalThis as Record<string, unknown>).Pasteboard as
+        | { setString?: (value: string) => Promise<void> }
+        | undefined
+      if (pasteboard && typeof pasteboard.setString === "function") {
+        await pasteboard.setString(url)
+        setCopied(true)
+        const dialog = (globalThis as Record<string, unknown>).Dialog as
+          | { alert?: (opts: { title?: string; message: string }) => Promise<void> }
+          | undefined
+        if (dialog && typeof dialog.alert === "function") {
+          await dialog.alert({
+            title: "已复制",
+            message: "磁力链接已复制到粘贴板，可直接去下载",
+          })
+        }
+      }
+    } catch {
+      // 忽略异常
+    }
+  }
+
+  return (
+    <Button action={handleCopyMagnet}>
+      <VStack
+        alignment="leading"
+        spacing={6}
+        padding={12}
+        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 10 } }}
+      >
+        <HStack spacing={8}>
+          <Image
+            systemName="link.circle.fill"
+            foregroundStyle="systemOrange"
+            resizable
+            scaleToFit
+            frame={{ width: 18, height: 18 }}
+          />
+          <Text font="headline" foregroundStyle="systemOrange">
+            {copied ? "磁力链接（已复制）" : "磁力链接（点击复制）"}
+          </Text>
+          <Spacer />
+          <Text font="caption" foregroundStyle="systemBlue">
+            复制
+          </Text>
+        </HStack>
+        <Text font="caption" foregroundStyle="systemBlue">
+          {url}
+        </Text>
+      </VStack>
+    </Button>
+  )
+}
+
 export function ContentBlockRow({ block }: { block: ContentBlock }) {
   if (block.type === "text") {
     return (
@@ -293,6 +351,10 @@ export function ContentBlockRow({ block }: { block: ContentBlock }) {
 
   if (block.type === "image") {
     return <RemoteImageBlock url={block.url} alt={block.alt} />
+  }
+
+  if (block.type === "magnet") {
+    return <MagnetLinkBlock url={block.url} />
   }
 
   return <AttachmentLinkBlock text={block.text} url={block.url} />

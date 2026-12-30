@@ -21,6 +21,16 @@ export type ContentBlock =
   | { type: "code"; text: string }
   | { type: "image"; url: string; alt?: string }
   | { type: "link"; text: string; url: string }
+  | { type: "magnet"; url: string }
+
+export interface FavoriteThread {
+  tid: string
+  title: string
+  url: string
+  author: string
+  time: string
+  savedAt: number
+}
 
 export interface ThreadMainPost {
   tid: string

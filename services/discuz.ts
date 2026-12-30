@@ -1,5 +1,6 @@
 import type {
   ContentBlock,
+  FavoriteThread,
   ForumCategory,
   ThreadMainPost,
   ThreadSummary,
@@ -10,6 +11,7 @@ const STORAGE_COOKIE_KEY = "discuz_cookie"
 const STORAGE_FETCH_MODE_KEY = "discuz_fetch_mode"
 const STORAGE_CATEGORIES_KEY = "discuz_categories"
 const STORAGE_CAT_MIGRATED_KEY = "discuz_categories_preset_v091"
+const STORAGE_FAVORITES_KEY = "discuz_favorites"
 const memoryStore = new Map<string, string>()
 
 export type FetchMode = "webview" | "fetch"
@@ -245,6 +247,44 @@ export function moveCategory(id: string, direction: "up" | "down"): ForumCategor
   list[targetIndex] = temp
   saveCategories(list)
   return list
+}
+
+export function getFavorites(): FavoriteThread[] {
+  const raw = getStorageValue(STORAGE_FAVORITES_KEY)
+  if (!raw) return []
+  try {
+    const parsed = JSON.parse(raw) as FavoriteThread[]
+    return Array.isArray(parsed) ? parsed : []
+  } catch {
+    return []
+  }
+}
+
+export function saveFavorites(list: FavoriteThread[]): void {
+  setStorageValue(STORAGE_FAVORITES_KEY, JSON.stringify(list))
+}
+
+export function isFavoriteThread(tid: string): boolean {
+  return getFavorites().some((item) => item.tid === tid)
+}
+
+export function toggleFavoriteThread(item: Omit<FavoriteThread, "savedAt">): {
+  favorites: FavoriteThread[]
+  added: boolean
+} {
+  const current = getFavorites()
+  const exists = current.some((f) => f.tid === item.tid)
+  const next = exists
+    ? current.filter((f) => f.tid !== item.tid)
+    : [{ ...item, savedAt: Date.now() }, ...current]
+  saveFavorites(next)
+  return { favorites: next, added: !exists }
+}
+
+export function removeFavoriteThread(tid: string): FavoriteThread[] {
+  const next = getFavorites().filter((f) => f.tid !== tid)
+  saveFavorites(next)
+  return next
 }
 
 function extractGroupForums(containerHtml: string, groupName: string, seen: Set<string>): ForumCategory[] {
@@ -611,6 +651,25 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
   let lastIndex = 0
   let match: RegExpExecArray | null
   const seenImages = new Set<string>()
+  const seenMagnets = new Set<string>()
+
+  const pushMagnet = (magnetUrl: string) => {
+    const clean = magnetUrl.trim()
+    if (!clean || seenMagnets.has(clean)) return
+    seenMagnets.add(clean)
+    blocks.push({ type: "magnet", url: clean })
+  }
+
+  const pushPlainTextSegment = (segment: string) => {
+    const trimmed = segment.trim()
+    if (!trimmed) return
+    const last = blocks[blocks.length - 1]
+    if (last && last.type === "text") {
+      last.text = `${last.text}\n\n${trimmed}`
+    } else {
+      blocks.push({ type: "text", text: trimmed })
+    }
+  }
 
   const pushCleanText = (raw: string) => {
     const text = raw
@@ -620,11 +679,20 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
       .replace(/\n{3,}/g, "\n\n")
       .trim()
     if (!text) return
-    const last = blocks[blocks.length - 1]
-    if (last && last.type === "text") {
-      last.text = `${last.text}\n\n${text}`
-    } else {
-      blocks.push({ type: "text", text })
+
+    // 自动拆分文本中的磁力链接
+    const magnetRegex = /magnet:\?[^\s<>"'）)]+/gi
+    let mLast = 0
+    let mMatch: RegExpExecArray | null
+    while ((mMatch = magnetRegex.exec(text)) !== null) {
+      if (mMatch.index > mLast) {
+        pushPlainTextSegment(text.slice(mLast, mMatch.index))
+      }
+      pushMagnet(mMatch[0])
+      mLast = magnetRegex.lastIndex
+    }
+    if (mLast < text.length) {
+      pushPlainTextSegment(text.slice(mLast))
     }
   }
 
@@ -659,19 +727,23 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
       const hrefMatch = fragment.match(/href=["']([^"']+)["']/i)
       const text = stripTags(fragment)
       const href = hrefMatch?.[1] || ""
-      const isFileLink =
-        /\.(?:txt|torrent|zip|rar|7z|pdf|mp4|mkv|exe|apk)(?:$|\?)/i.test(href) ||
-        /\.(?:txt|torrent|zip|rar|7z|pdf|mp4|mkv|exe|apk)$/i.test(text) ||
-        (/mod=attachment/i.test(href) && nestedImgs.length === 0)
+      if (/^magnet:\?/i.test(href)) {
+        pushMagnet(decodeHtmlEntities(href))
+      } else {
+        const isFileLink =
+          /\.(?:txt|torrent|zip|rar|7z|pdf|mp4|mkv|exe|apk)(?:$|\?)/i.test(href) ||
+          /\.(?:txt|torrent|zip|rar|7z|pdf|mp4|mkv|exe|apk)$/i.test(text) ||
+          (/mod=attachment/i.test(href) && nestedImgs.length === 0)
 
-      if (href && text && !/^javascript:/i.test(href) && (nestedImgs.length === 0 || isFileLink)) {
-        blocks.push({
-          type: "link",
-          text,
-          url: resolveUrl(href, origin),
-        })
-      } else if (text && nestedImgs.length === 0) {
-        pushCleanText(text)
+        if (href && text && !/^javascript:/i.test(href) && (nestedImgs.length === 0 || isFileLink)) {
+          blocks.push({
+            type: "link",
+            text,
+            url: resolveUrl(href, origin),
+          })
+        } else if (text && nestedImgs.length === 0) {
+          pushCleanText(text)
+        }
       }
     }
 
