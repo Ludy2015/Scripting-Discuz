@@ -151,7 +151,7 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
     }
     setError("")
     try {
-      const result = await fetchCategoryThreads(category.url, targetPage)
+      const result = await fetchCategoryThreads(category.url, targetPage, isVideoCategory)
       if (append) {
         setThreads((prev) => {
           const seen = new Set(prev.map((item) => item.tid))

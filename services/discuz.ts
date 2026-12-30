@@ -680,15 +680,64 @@ function extractThreadsFromScope(listScope: string, origin: string): ThreadSumma
   return threads
 }
 
+function extractWaterfallThreads(html: string, origin: string): ThreadSummary[] {
+  const wfMatch = html.match(/<ul\b[^>]*id=["']waterfall["'][^>]*>([\s\S]*?)<\/ul>/i)
+  if (!wfMatch) return []
+
+  const threads: ThreadSummary[] = []
+  const seen = new Set<string>()
+  const liRegex = /<li\b[^>]*>([\s\S]*?)<\/li>/gi
+  let liMatch: RegExpExecArray | null
+
+  while ((liMatch = liRegex.exec(wfMatch[1])) !== null) {
+    const block = liMatch[1]
+    const linkMatch = block.match(
+      /<a\b[^>]*href=["']([^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*)["'][^>]*>/i
+    )
+    if (!linkMatch) continue
+
+    const tid = linkMatch[2]
+    if (!tid || seen.has(tid)) continue
+
+    const h3Match = block.match(/<h3\b[^>]*>([\s\S]*?)<\/h3>/i)
+    const aTitleMatch = block.match(/<a\b[^>]*\btitle=["']([^"']+)["'][^>]*>/i)
+    const title = (h3Match ? stripTags(h3Match[1]) : "") || (aTitleMatch ? decodeHtmlEntities(aTitleMatch[1]).trim() : "")
+    if (!title) continue
+
+    const coverUrl = extractCoverFromHtml(block, origin)
+    const vTimeMatch = block.match(/<div\b[^>]*class=["'][^"']*\bv-time\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)
+    const duration = vTimeMatch ? stripTags(vTimeMatch[1]) : ""
+    const time = extractTimeText(block)
+
+    seen.add(tid)
+    threads.push({
+      tid,
+      title: title.replace(/\s+/g, " ").trim(),
+      url: resolveUrl(linkMatch[1], origin),
+      author: "论坛用户",
+      time,
+      coverUrl: coverUrl || undefined,
+      duration: duration || undefined,
+    })
+  }
+
+  return threads
+}
+
 /**
- * 抓取分类帖子列表：只提取标题、作者、时间（支持封面图多链接与 PC 版回退）
+ * 抓取分类帖子列表：在线视频区优先抓 PC 版 #waterfall 瀑布流（含封面与时长）
  */
 export async function fetchCategoryThreads(
   categoryUrl: string,
-  page = 1
+  page = 1,
+  preferDesktop = false
 ): Promise<{ threads: ThreadSummary[]; hasNextPage: boolean }> {
   const origin = getOrigin(categoryUrl)
-  const targetUrl = appendPageToUrl(categoryUrl, page)
+  let targetUrl = appendPageToUrl(categoryUrl, page)
+  if (preferDesktop && /[?&]mobile=2/i.test(targetUrl)) {
+    targetUrl = targetUrl.replace(/([?&])mobile=2(&|$)/i, "$1").replace(/[?&]$/, "")
+  }
+
   let html = await fetchHtml(targetUrl)
 
   const getListScope = (sourceHtml: string) =>
@@ -698,17 +747,21 @@ export async function fetchCategoryThreads(
       .replace(/<nav[\s\S]*?<\/nav>/gi, "")
       .replace(/<footer[\s\S]*?<\/footer>/gi, "")
 
-  let threads = extractThreadsFromScope(getListScope(html), origin)
+  let threads = preferDesktop ? extractWaterfallThreads(html, origin) : []
+  if (threads.length === 0) {
+    threads = extractThreadsFromScope(getListScope(html), origin)
+  }
 
-  // 若触屏版提取条数过少，自动尝试去掉 mobile=2 抓 PC 版列表（兼容视频/图片封面流模板）
+  // 若触屏版提取条数过少，自动尝试去掉 mobile=2 抓 PC 版列表
   if (threads.length < 5 && /[?&]mobile=2/i.test(targetUrl)) {
     const pcUrl = targetUrl.replace(/([?&])mobile=2(&|$)/i, "$1").replace(/[?&]$/, "")
     try {
       const pcHtml = await fetchHtml(pcUrl)
-      const pcThreads = extractThreadsFromScope(getListScope(pcHtml), origin)
-      if (pcThreads.length > threads.length) {
+      const pcThreads = extractWaterfallThreads(pcHtml, origin)
+      const fallbackThreads = pcThreads.length > 0 ? pcThreads : extractThreadsFromScope(getListScope(pcHtml), origin)
+      if (fallbackThreads.length > threads.length) {
         html = pcHtml
-        threads = pcThreads
+        threads = fallbackThreads
       }
     } catch {
       // 忽略回退异常
