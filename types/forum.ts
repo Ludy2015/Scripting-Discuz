@@ -29,6 +29,7 @@ export interface FavoriteThread {
   url: string
   author: string
   time: string
+  isVideo?: boolean
   savedAt: number
 }
 
@@ -37,5 +38,6 @@ export interface ThreadMainPost {
   title: string
   author: string
   time: string
+  videoUrl?: string
   blocks: ContentBlock[]
 }

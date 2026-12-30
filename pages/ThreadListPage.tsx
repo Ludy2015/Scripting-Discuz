@@ -101,6 +101,7 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
                 tid={thread.tid}
                 initialTitle={thread.title}
                 threadUrl={thread.url}
+                isVideo={category.group === "在线视频区"}
               />
             }
           >

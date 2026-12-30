@@ -64,6 +64,7 @@ export function FavoritesPage({ refreshTrigger }: FavoritesPageProps) {
                     tid={item.tid}
                     initialTitle={item.title}
                     threadUrl={item.url}
+                    isVideo={item.isVideo}
                   />
                 }
               >

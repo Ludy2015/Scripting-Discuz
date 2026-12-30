@@ -12,6 +12,7 @@ import {
   useState,
 } from "scripting"
 import { ContentBlockRow } from "../components/RichContentView"
+import { VideoPlayerBox } from "../components/VideoPlayerBox"
 import { fetchThreadMainPost, isFavoriteThread, toggleFavoriteThread } from "../services/discuz"
 import { openAttachmentInBrowser } from "../services/imageCache"
 import type { ThreadMainPost } from "../types/forum"
@@ -20,9 +21,10 @@ interface ThreadDetailPageProps {
   tid: string
   initialTitle: string
   threadUrl: string
+  isVideo?: boolean
 }
 
-export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailPageProps) {
+export function ThreadDetailPage({ tid, initialTitle, threadUrl, isVideo }: ThreadDetailPageProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [post, setPost] = useState<ThreadMainPost | null>(null)
@@ -32,7 +34,7 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
     setLoading(true)
     setError("")
     try {
-      const data = await fetchThreadMainPost(threadUrl, tid, initialTitle)
+      const data = await fetchThreadMainPost(threadUrl, tid, initialTitle, Boolean(isVideo))
       setPost(data)
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -56,6 +58,7 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
       url: threadUrl,
       author: post?.author || "楼主",
       time: post?.time || "",
+      isVideo: Boolean(isVideo || post?.videoUrl),
     })
     setFavorited(res.added)
   }
@@ -110,8 +113,14 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
         </Section>
       ) : null}
 
-      {post ? (
-        <Section header={<Text>正文内容（下拉刷新）</Text>}>
+      {post?.videoUrl ? (
+        <Section header={<Text>在线视频播放</Text>}>
+          <VideoPlayerBox videoUrl={post.videoUrl} />
+        </Section>
+      ) : null}
+
+      {post && post.blocks.length > 0 ? (
+        <Section header={<Text>{post.videoUrl ? "视频简介" : "正文内容（下拉刷新）"}</Text>}>
           {post.blocks.map((block, index) => (
             <ContentBlockRow key={index} block={block} />
           ))}

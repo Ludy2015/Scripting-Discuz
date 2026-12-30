@@ -361,6 +361,7 @@ export async function syncGroupedCategoriesFromHome(): Promise<ForumCategory[]> 
 interface WebViewControllerLike {
   loadURL: (url: string) => Promise<boolean>
   evaluateJavaScript: <T = unknown>(script: string) => Promise<T | null | undefined>
+  callAsyncJavaScript?: <T = unknown>(script: string, args?: Record<string, unknown>) => Promise<T>
   present: (options?: { fullscreen?: boolean; navigationTitle?: string }) => Promise<void>
   dispose: () => void
 }
@@ -402,7 +403,7 @@ export async function openAuthWebView(targetUrl?: string): Promise<string> {
   }
 }
 
-async function fetchHtmlViaWebView(url: string): Promise<string> {
+async function fetchHtmlViaWebView(url: string, waitForVideo = false): Promise<string> {
   const Ctor = getWebViewControllerCtor()
   if (!Ctor) {
     throw new Error("当前运行环境不支持 WebViewController，请在设置中切换为 fetch 模式")
@@ -414,6 +415,22 @@ async function fetchHtmlViaWebView(url: string): Promise<string> {
     if (!loaded) {
       throw new Error(`WebView 加载失败: ${url}`)
     }
+
+    if (waitForVideo && typeof controller.callAsyncJavaScript === "function") {
+      await controller
+        .callAsyncJavaScript(
+          `for (let i = 0; i < 8; i++) {
+            const v = document.querySelector("video");
+            const src = v?.getAttribute("src") || v?.currentSrc || v?.getAttribute("data-xl-video-src") || "";
+            if (src && !src.startsWith("blob:")) break;
+            await new Promise(r => setTimeout(r, 300));
+          }
+          return true;`,
+          {}
+        )
+        .catch(() => {})
+    }
+
     const html = await controller.evaluateJavaScript<string>(
       "return document.documentElement ? document.documentElement.outerHTML : ''"
     )
@@ -426,9 +443,9 @@ async function fetchHtmlViaWebView(url: string): Promise<string> {
   }
 }
 
-export async function fetchHtml(url: string): Promise<string> {
+export async function fetchHtml(url: string, waitForVideo = false): Promise<string> {
   if (getFetchMode() === "webview") {
-    return await fetchHtmlViaWebView(url)
+    return await fetchHtmlViaWebView(url, waitForVideo)
   }
 
   const headers: Record<string, string> = {
@@ -757,16 +774,64 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
   return blocks
 }
 
+function extractVideoUrlFromHtml(html: string, origin: string): string {
+  const attrPatterns = [
+    /<video\b[^>]*\bsrc=["']([^"']+)["']/i,
+    /<video\b[^>]*\bdata-xl-video-src=["']([^"']+)["']/i,
+    /<source\b[^>]*\bsrc=["']([^"']+)["']/i,
+  ]
+  for (const reg of attrPatterns) {
+    const m = html.match(reg)
+    const candidate = m?.[1]?.trim() || ""
+    if (candidate && !candidate.startsWith("blob:")) {
+      return resolveUrl(candidate, origin)
+    }
+  }
+  const streamMatch = html.match(/https?:\/\/[^\s"'<>\\]+\.(?:m3u8|mp4)(?:\?[^\s"'<>\\]*)?/i)
+  return streamMatch ? decodeHtmlEntities(streamMatch[0]) : ""
+}
+
+function stripDPlayerAndAds(html: string): string {
+  let result = html
+  // 提取 video-box 里的 summary-content（视频简介）并剔除整个 dplayer 控件垃圾文本
+  const summaryMatch = html.match(/<div\b[^>]*class=["'][^"']*\bsummary-content\b[^"']*["'][^>]*>([\s\S]*?)<\/div>/i)
+  if (/<div\b[^>]*class=["'][^"']*\b(?:video-box|dplayer)\b/i.test(result)) {
+    result = result
+      .replace(/<div\b[^>]*id=["']a1["'][^>]*>[\s\S]*?<div\b[^>]*class=["'][^"']*\bsummary\b/i, '<div class="summary')
+      .replace(/<div\b[^>]*class=["'][^"']*\bdplayer-controller\b[\s\S]*$/i, "")
+      .replace(/<div\b[^>]*class=["'][^"']*\bsummary-title\b[^>]*>[\s\S]*?<\/div>/gi, "")
+      .replace(/<div\b[^>]*style=["'][^"']*border:\s*1px\s+dashed\s+#fcc[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, "")
+    if (summaryMatch?.[1]) {
+      const summaryText = stripTags(summaryMatch[1])
+      return summaryText ? `<p>${summaryText}</p>` : ""
+    }
+  }
+  return result
+}
+
 /**
- * 抓取帖子主楼内容：只保留主楼正文和图片，忽略所有回帖
+ * 抓取帖子主楼内容：只保留主楼正文和图片，在线视频区额外提取播放直链并清理 DPlayer 控件
  */
 export async function fetchThreadMainPost(
   threadUrl: string,
   tid: string,
-  fallbackTitle: string
+  fallbackTitle: string,
+  isVideo = false
 ): Promise<ThreadMainPost> {
   const origin = getOrigin(threadUrl)
-  const html = await fetchHtml(threadUrl)
+  let html = await fetchHtml(threadUrl, isVideo)
+
+  let videoUrl = isVideo ? extractVideoUrlFromHtml(html, origin) : ""
+  // 若在线视频区当前链接未取到视频地址且带了 mobile=2，尝试抓 PC 原版页面获取 DPlayer 视频源
+  if (isVideo && !videoUrl && /[?&]mobile=2/i.test(threadUrl)) {
+    const pcUrl = threadUrl.replace(/([?&])mobile=2(&|$)/i, "$1").replace(/[?&]$/, "")
+    const pcHtml = await fetchHtml(pcUrl, true)
+    const pcVideo = extractVideoUrlFromHtml(pcHtml, origin)
+    if (pcVideo) {
+      html = pcHtml
+      videoUrl = pcVideo
+    }
+  }
 
   const titleMatch = html.match(/<title>([\s\S]*?)<\/title>/i)
   const pageTitle = titleMatch
@@ -775,19 +840,24 @@ export async function fetchThreadMainPost(
 
   // 定位第一个楼层容器（主楼）
   const firstPostStart = html.search(
-    /<div\b[^>]*(?:class=["'][^"']*\bplc\b[^"']*["']|id=["']post_\d+["'])[^>]*>/i
+    /<(?:div|table)\b[^>]*(?:class=["'][^"']*\b(?:plc|plhin)\b[^"']*["']|id=["'](?:post|pid)\d+["'])[^>]*>/i
   )
-  const scope = firstPostStart >= 0 ? html.slice(firstPostStart, firstPostStart + 40000) : html
+  const scope = firstPostStart >= 0 ? html.slice(firstPostStart, firstPostStart + 60000) : html
 
   // 提取主楼正文容器，不回退整页 <body>
   const msgHtml =
     extractBalancedTagInner(scope, /<div\b[^>]*class=["'][^"']*\bmessage\b[^"']*["'][^>]*>/i, "div") ||
+    extractBalancedTagInner(scope, /<td\b[^>]*id=["']postmessage_\d+["'][^>]*>/i, "td") ||
     extractBalancedTagInner(scope, /<div\b[^>]*id=["']postmessage_\d+["'][^>]*>/i, "div") ||
     extractBalancedTagInner(scope, /<td\b[^>]*class=["'][^"']*\bt_f\b[^"']*["'][^>]*>/i, "td") ||
     extractBalancedTagInner(scope, /<div\b[^>]*class=["'][^"']*\bt_fsz\b[^"']*["'][^>]*>/i, "div")
 
-  if (!msgHtml) {
+  if (!msgHtml && !videoUrl) {
     throw new Error(`未找到主楼正文容器（页面标题: ${pageTitle}）`)
+  }
+
+  if (!videoUrl && msgHtml) {
+    videoUrl = extractVideoUrlFromHtml(msgHtml, origin)
   }
 
   // 主楼附件图片/文件有时位于正文容器外的 <ul class="img_list"> / <ul class="attnm"> / <div class="pattl">
@@ -796,18 +866,28 @@ export async function fetchThreadMainPost(
   const pattlHtml = extractBalancedTagInner(scope, /<div\b[^>]*class=["'][^"']*\bpattl\b[^"']*["'][^>]*>/i, "div")
   const attachImgHtml = [ulImgMatch?.[1] || "", ulAttMatch?.[1] || "", pattlHtml].filter(Boolean).join("\n")
 
-  const combinedHtml = attachImgHtml ? `${msgHtml}\n${attachImgHtml}` : msgHtml
-  const blocks = parseMainPostBlocks(combinedHtml, origin)
+  const cleanMsgHtml = isVideo || videoUrl ? stripDPlayerAndAds(msgHtml) : msgHtml
+  const combinedHtml = attachImgHtml ? `${cleanMsgHtml}\n${attachImgHtml}` : cleanMsgHtml
+  const blocks = combinedHtml ? parseMainPostBlocks(combinedHtml, origin) : []
 
   const authorMatch =
-    scope.match(/<a\b[^>]*class=["'][^"']*\bblue\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i) ||
+    scope.match(/<a\b[^>]*class=["'][^"']*\b(?:blue|xw1)\b[^"']*["'][^>]*>([\s\S]*?)<\/a>/i) ||
     scope.match(/<div\b[^>]*class=["'][^"']*\bauthi\b[^"']*["'][^>]*>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
+
+  const timeTitleMatch = scope.match(/<em\b[^>]*id=["']authorposton\d+["'][^>]*>[\s\S]*?title=["']([^"']+)["']/i)
+  const postTime = timeTitleMatch?.[1] || extractTimeText(scope)
 
   return {
     tid,
     title: pageTitle || fallbackTitle,
     author: authorMatch ? stripTags(authorMatch[1]) || "楼主" : "楼主",
-    time: extractTimeText(scope),
-    blocks: blocks.length > 0 ? blocks : [{ type: "text", text: "主楼暂无文本或图片内容" }],
+    time: postTime,
+    videoUrl: videoUrl || undefined,
+    blocks:
+      blocks.length > 0
+        ? blocks
+        : videoUrl
+          ? []
+          : [{ type: "text", text: "主楼暂无文本或图片内容" }],
   }
 }
