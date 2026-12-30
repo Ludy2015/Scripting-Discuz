@@ -10,6 +10,7 @@ import {
   Spacer,
   Text,
   VStack,
+  ZStack,
   useEffect,
   useState,
 } from "scripting"
@@ -33,9 +34,62 @@ function CoverImage({ coverUrl, duration }: { coverUrl?: string; duration?: stri
       .catch(() => setFailed(true))
   }
 
-  const durationOverlay = duration
-    ? {
-        content: (
+  return (
+    <ZStack alignment="topTrailing" frame={{ maxWidth: "infinity", height: 115 }}>
+      <VStack
+        frame={{ maxWidth: "infinity", height: 115 }}
+        background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+        clipShape={{ type: "rect", cornerRadius: 8 }}
+      >
+        {fallbackPath ? (
+          <Image
+            filePath={fallbackPath}
+            resizable
+            scaleToFill
+            frame={{ maxWidth: "infinity", height: 115 }}
+            clipShape={{ type: "rect", cornerRadius: 8 }}
+          />
+        ) : coverUrl && !failed ? (
+          <Image
+            imageUrl={coverUrl}
+            placeholder={
+              <VStack frame={{ maxWidth: "infinity", height: 115 }}>
+                <Spacer />
+                <HStack>
+                  <Spacer />
+                  <ProgressView />
+                  <Spacer />
+                </HStack>
+                <Spacer />
+              </VStack>
+            }
+            resizable
+            scaleToFill
+            frame={{ maxWidth: "infinity", height: 115 }}
+            clipShape={{ type: "rect", cornerRadius: 8 }}
+            onError={handleImageError}
+          />
+        ) : (
+          <VStack frame={{ maxWidth: "infinity", height: 115 }}>
+            <Spacer />
+            <HStack>
+              <Spacer />
+              <Image
+                systemName="play.rectangle.fill"
+                foregroundStyle="secondary"
+                resizable
+                scaleToFit
+                frame={{ width: 28, height: 22 }}
+              />
+              <Spacer />
+            </HStack>
+            <Spacer />
+          </VStack>
+        )}
+      </VStack>
+
+      {duration ? (
+        <VStack padding={6}>
           <Text
             font="caption"
             foregroundStyle="white"
@@ -44,62 +98,9 @@ function CoverImage({ coverUrl, duration }: { coverUrl?: string; duration?: stri
           >
             {duration}
           </Text>
-        ),
-        alignment: "topTrailing" as const,
-      }
-    : undefined
-
-  return (
-    <VStack
-      frame={{ maxWidth: "infinity", height: 115 }}
-      background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
-      clipShape={{ type: "rect", cornerRadius: 8 }}
-      overlay={durationOverlay}
-    >
-      {fallbackPath ? (
-        <Image
-          filePath={fallbackPath}
-          resizable
-          scaleToFill
-          frame={{ maxWidth: "infinity", height: 115 }}
-        />
-      ) : coverUrl && !failed ? (
-        <Image
-          imageUrl={coverUrl}
-          placeholder={
-            <VStack frame={{ maxWidth: "infinity", height: 115 }}>
-              <Spacer />
-              <HStack>
-                <Spacer />
-                <ProgressView />
-                <Spacer />
-              </HStack>
-              <Spacer />
-            </VStack>
-          }
-          resizable
-          scaleToFill
-          frame={{ maxWidth: "infinity", height: 115 }}
-          onError={handleImageError}
-        />
-      ) : (
-        <VStack frame={{ maxWidth: "infinity", height: 115 }}>
-          <Spacer />
-          <HStack>
-            <Spacer />
-            <Image
-              systemName="play.rectangle.fill"
-              foregroundStyle="secondary"
-              resizable
-              scaleToFit
-              frame={{ width: 28, height: 22 }}
-            />
-            <Spacer />
-          </HStack>
-          <Spacer />
         </VStack>
-      )}
-    </VStack>
+      ) : null}
+    </ZStack>
   )
 }
 
@@ -119,13 +120,20 @@ function VideoGridCard({ thread }: { thread: ThreadSummary }) {
         alignment="leading"
         spacing={8}
         padding={8}
-        frame={{ maxWidth: "infinity" }}
+        frame={{ maxWidth: "infinity", alignment: "leading" }}
         background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 10 } }}
       >
         <CoverImage coverUrl={thread.coverUrl} duration={thread.duration} />
-        <Text font="subheadline" bold foregroundStyle={{ light: "black", dark: "white" }}>
-          {thread.title}
-        </Text>
+        <HStack frame={{ maxWidth: "infinity", alignment: "leading" }}>
+          <Text
+            font="subheadline"
+            bold
+            foregroundStyle={{ light: "black", dark: "white" }}
+            frame={{ maxWidth: "infinity", alignment: "leading" }}
+          >
+            {thread.title}
+          </Text>
+        </HStack>
       </VStack>
     </NavigationLink>
   )

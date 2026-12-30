@@ -117,7 +117,7 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
       <HStack
         spacing={8}
         padding={10}
-        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+        background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
       >
         {downloading ? (
           <ProgressView />
@@ -214,7 +214,7 @@ function AttachmentLinkBlock({ text, url }: { text: string; url: string }) {
       alignment="leading"
       spacing={6}
       padding={10}
-      background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+      background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
     >
       <HStack spacing={8}>
         <Image
@@ -282,7 +282,7 @@ function MagnetLinkBlock({ url }: { url: string }) {
         alignment="leading"
         spacing={6}
         padding={12}
-        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 10 } }}
+        background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 10 } }}
       >
         <HStack spacing={8}>
           <Image
@@ -323,7 +323,7 @@ export function ContentBlockRow({ block }: { block: ContentBlock }) {
         alignment="leading"
         spacing={4}
         padding={10}
-        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+        background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
       >
         <Text font="caption" foregroundStyle="secondary">
           引用
@@ -340,7 +340,7 @@ export function ContentBlockRow({ block }: { block: ContentBlock }) {
       <VStack
         alignment="leading"
         padding={10}
-        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+        background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
       >
         <Text font="caption" foregroundStyle="primary">
           {block.text}

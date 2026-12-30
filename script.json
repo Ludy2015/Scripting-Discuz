@@ -1,7 +1,7 @@
 {
   "entry": "index.tsx",
   "name": "Scripting-Discuz",
-  "version": "0.14.3",
+  "version": "0.14.4",
   "description": "Discuz 论坛只读原生客户端（HTML 抓取与原生渲染）",
   "icon": "bubble.left.and.bubble.right",
   "color": "#488AE2",

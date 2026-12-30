@@ -133,7 +133,7 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
                       action={() => setSelectedIcon(iconName)}
                       padding={8}
                       background={{
-                        style: active ? "secondarySystemBackground" : "clear",
+                        style: active ? "tertiarySystemBackground" : "clear",
                         shape: { type: "rect", cornerRadius: 8 },
                       }}
                     >
