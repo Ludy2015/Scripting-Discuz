@@ -123,7 +123,7 @@ function VideoGridCard({ thread }: { thread: ThreadSummary }) {
         background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 10 } }}
       >
         <CoverImage coverUrl={thread.coverUrl} duration={thread.duration} />
-        <Text font="subheadline" bold foregroundStyle="black">
+        <Text font="subheadline" bold foregroundStyle={{ light: "black", dark: "white" }}>
           {thread.title}
         </Text>
       </VStack>
