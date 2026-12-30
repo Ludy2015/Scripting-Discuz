@@ -1,9 +1,11 @@
 import {
   Button,
   HStack,
+  Image,
   List,
   NavigationLink,
   ProgressView,
+  ScrollView,
   Section,
   Spacer,
   Text,
@@ -19,7 +21,81 @@ interface ThreadListPageProps {
   category: ForumCategory
 }
 
+function VideoGridCard({ thread }: { thread: ThreadSummary }) {
+  return (
+    <NavigationLink
+      destination={
+        <ThreadDetailPage
+          tid={thread.tid}
+          initialTitle={thread.title}
+          threadUrl={thread.url}
+          isVideo={true}
+        />
+      }
+    >
+      <VStack
+        alignment="leading"
+        spacing={6}
+        padding={8}
+        frame={{ maxWidth: "infinity" }}
+        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 10 } }}
+      >
+        {thread.coverUrl ? (
+          <Image
+            imageUrl={thread.coverUrl}
+            placeholder={<ProgressView />}
+            resizable
+            scaleToFill
+            frame={{ maxWidth: "infinity", height: 110 }}
+            clipShape={{ type: "rect", cornerRadius: 8 }}
+          />
+        ) : (
+          <VStack
+            frame={{ maxWidth: "infinity", height: 110 }}
+            background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+          >
+            <Spacer />
+            <HStack>
+              <Spacer />
+              <Image
+                systemName="play.rectangle.fill"
+                foregroundStyle="secondary"
+                resizable
+                scaleToFit
+                frame={{ width: 28, height: 22 }}
+              />
+              <Spacer />
+            </HStack>
+            <Spacer />
+          </VStack>
+        )}
+
+        <Text font="subheadline" bold foregroundStyle="primary" frame={{ height: 40 }}>
+          {thread.title}
+        </Text>
+
+        <HStack spacing={4}>
+          <Text font="caption" foregroundStyle="secondary">
+            {thread.author}
+          </Text>
+          <Spacer />
+          {thread.duration ? (
+            <Text font="caption" foregroundStyle="systemBlue">
+              {thread.duration}
+            </Text>
+          ) : thread.time ? (
+            <Text font="caption" foregroundStyle="secondary">
+              {thread.time}
+            </Text>
+          ) : null}
+        </HStack>
+      </VStack>
+    </NavigationLink>
+  )
+}
+
 export function ThreadListPage({ category }: ThreadListPageProps) {
+  const isVideoCategory = category.group === "在线视频区"
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -65,6 +141,69 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
     loadThreads(1, false)
   }, [category.id])
 
+  if (isVideoCategory) {
+    const videoPairs: ThreadSummary[][] = []
+    for (let i = 0; i < threads.length; i += 2) {
+      videoPairs.push(threads.slice(i, i + 2))
+    }
+
+    return (
+      <ScrollView
+        navigationTitle={category.name}
+        navigationBarTitleDisplayMode="inline"
+        refreshable={() => loadThreads(1, false)}
+        toolbarVisibility={{ visibility: "hidden", bars: ["tabBar"] }}
+        toolbar={{
+          topBarTrailing: <Button title="刷新" action={() => loadThreads(1, false)} />,
+        }}
+      >
+        <VStack alignment="leading" spacing={12} padding={12}>
+          {loading && threads.length === 0 ? (
+            <HStack spacing={10}>
+              <ProgressView />
+              <Text foregroundStyle="secondary">正在加载视频列表...</Text>
+            </HStack>
+          ) : null}
+
+          {error ? (
+            <VStack alignment="leading" spacing={8}>
+              <Text foregroundStyle="red">加载失败：{error}</Text>
+              <Button title="重试" action={() => loadThreads(page, false)} />
+            </VStack>
+          ) : null}
+
+          {threads.length > 0 ? (
+            <Text font="caption" foregroundStyle="secondary">
+              已加载 {threads.length} 个视频（第 {page} 页）
+            </Text>
+          ) : null}
+
+          {videoPairs.map((pair, rowIdx) => (
+            <HStack key={pair[0]?.tid || rowIdx} spacing={10}>
+              <VideoGridCard thread={pair[0]} />
+              {pair[1] ? (
+                <VideoGridCard thread={pair[1]} />
+              ) : (
+                <VStack frame={{ maxWidth: "infinity" }} />
+              )}
+            </HStack>
+          ))}
+
+          {hasNextPage ? (
+            <HStack padding={{ top: 8, bottom: 16 }}>
+              <Spacer />
+              <Button
+                title={loadingMore ? "加载中..." : "下一页"}
+                action={() => loadThreads(page + 1, true)}
+              />
+              <Spacer />
+            </HStack>
+          ) : null}
+        </VStack>
+      </ScrollView>
+    )
+  }
+
   return (
     <List
       navigationTitle={category.name}
@@ -101,7 +240,7 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
                 tid={thread.tid}
                 initialTitle={thread.title}
                 threadUrl={thread.url}
-                isVideo={category.group === "在线视频区"}
+                isVideo={false}
               />
             }
           >

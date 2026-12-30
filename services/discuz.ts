@@ -542,31 +542,95 @@ function appendPageToUrl(baseCategoryUrl: string, page: number): string {
   return `${baseCategoryUrl}${baseCategoryUrl.includes("?") ? "&" : "?"}page=${page}`
 }
 
+function isDurationOnly(text: string): boolean {
+  return /^\d{1,2}:\d{2}(?::\d{2})?$/.test(text.trim())
+}
+
+function isNoiseLinkText(text: string): boolean {
+  if (!text || /^\d+$/.test(text)) return true
+  if (isDurationOnly(text)) return true
+  return /^(?:New|Hot|置顶|精华|图片|附件|预览|播放|观看|查看|阅读)$/i.test(text)
+}
+
+function extractCoverFromHtml(fragment: string, origin: string): string {
+  const imgs = fragment.match(/<img\b[^>]*>/gi) || []
+  for (const imgTag of imgs) {
+    const block = extractImageBlockFromTag(imgTag, origin)
+    if (!block || block.type !== "image") continue
+    if (/avatar|noavatar|online_|icon|arrow|logo/i.test(block.url)) continue
+    return block.url
+  }
+  return ""
+}
+
 function extractThreadsFromScope(listScope: string, origin: string): ThreadSummary[] {
-  const threads: ThreadSummary[] = []
-  const seen = new Set<string>()
+  const byTid = new Map<string, ThreadSummary & { score: number }>()
+  const order: string[] = []
   const hrefPattern =
     /href=["']([^"']*(?:forum\.php\?mod=viewthread&(?:amp;)?tid=|thread-)(\d+)(?:-\d+-\d+\.html)?[^"']*)["']([^>]*)>([\s\S]*?)<\/a>/gi
 
-  const pickBestThreadLink = (block: string) => {
-    hrefPattern.lastIndex = 0
-    let best: { href: string; tid: string; title: string; score: number } | null = null
-    let m: RegExpExecArray | null
-    while ((m = hrefPattern.exec(block)) !== null) {
-      const href = m[1]
-      const tid = m[2]
-      const attrs = m[3] || ""
-      const rawTitle = stripTags(m[4]).replace(/\s+/g, " ").trim()
-      if (!tid || !rawTitle || /^\d+$/.test(rawTitle)) continue
-      if (/^(?:New|Hot|置顶|精华|图片|附件|预览)$/i.test(rawTitle)) continue
+  const upsertCandidate = (
+    tid: string,
+    href: string,
+    attrs: string,
+    rawAnchorInner: string,
+    containerBlock?: string
+  ) => {
+    const rawText = stripTags(rawAnchorInner).replace(/\s+/g, " ").trim()
+    const coverInAnchor = extractCoverFromHtml(rawAnchorInner, origin)
+    const coverInBlock = containerBlock ? extractCoverFromHtml(containerBlock, origin) : ""
+    const coverUrl = coverInAnchor || coverInBlock
 
-      let score = rawTitle.length
-      if (/\bxst\b/i.test(attrs)) score += 1000
-      if (!best || score > best.score) {
-        best = { href, tid, title: rawTitle, score }
+    let duration = ""
+    if (isDurationOnly(rawText)) {
+      duration = rawText
+    } else if (containerBlock) {
+      const durMatch = stripTags(containerBlock).match(/\b\d{1,2}:\d{2}(?::\d{2})?\b/)
+      if (durMatch) duration = durMatch[0]
+    }
+
+    const validTitle = isNoiseLinkText(rawText) ? "" : rawText
+    let score = validTitle.length
+    if (/\bxst\b/i.test(attrs)) score += 1000
+    if (/<h[1-5]\b/i.test(rawAnchorInner)) score += 500
+
+    let author = ""
+    let time = ""
+    if (containerBlock) {
+      const byMatch = containerBlock.match(/<span\b[^>]*class=["'][^"']*\bby\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
+      const citeMatch = containerBlock.match(/<cite>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
+      const byText = byMatch ? stripTags(byMatch[1]) : ""
+      time = extractTimeText(containerBlock)
+      author = citeMatch ? stripTags(citeMatch[1]) : byText
+      if (time && author.includes(time)) {
+        author = author.replace(time, "").trim()
       }
     }
-    return best
+
+    const existing = byTid.get(tid)
+    if (!existing) {
+      order.push(tid)
+      byTid.set(tid, {
+        tid,
+        title: validTitle,
+        url: resolveUrl(href, origin),
+        author: author || "论坛用户",
+        time: time || "",
+        coverUrl: coverUrl || undefined,
+        duration: duration || undefined,
+        score,
+      })
+    } else {
+      if (score > existing.score && validTitle) {
+        existing.title = validTitle
+        existing.score = score
+        existing.url = resolveUrl(href, origin)
+      }
+      if (!existing.coverUrl && coverUrl) existing.coverUrl = coverUrl
+      if (!existing.duration && duration) existing.duration = duration
+      if ((!existing.author || existing.author === "论坛用户") && author) existing.author = author
+      if (!existing.time && time) existing.time = time
+    }
   }
 
   // 1. 触屏版 <li> 列表项或 PC 版 <tbody id="normalthread_...">
@@ -575,47 +639,40 @@ function extractThreadsFromScope(listScope: string, origin: string): ThreadSumma
   let itemMatch: RegExpExecArray | null
   while ((itemMatch = itemRegex.exec(listScope)) !== null) {
     const block = itemMatch[1]
-    const best = pickBestThreadLink(block)
-    if (!best || seen.has(best.tid)) continue
-
-    const byMatch = block.match(/<span\b[^>]*class=["'][^"']*\bby\b[^"']*["'][^>]*>([\s\S]*?)<\/span>/i)
-    const citeMatch = block.match(/<cite>[\s\S]*?<a[^>]*>([\s\S]*?)<\/a>/i)
-    const byText = byMatch ? stripTags(byMatch[1]) : ""
-    const time = extractTimeText(block)
-    let author = citeMatch ? stripTags(citeMatch[1]) : byText
-    if (time && author.includes(time)) {
-      author = author.replace(time, "").trim()
+    hrefPattern.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = hrefPattern.exec(block)) !== null) {
+      upsertCandidate(m[2], m[1], m[3] || "", m[4], block)
     }
+  }
 
-    seen.add(best.tid)
+  // 2. 兜底：若列表非 <li> 结构（如 <div> 瀑布流卡片），按 tid 聚合所有帖子链接
+  if (order.length === 0) {
+    hrefPattern.lastIndex = 0
+    let m: RegExpExecArray | null
+    while ((m = hrefPattern.exec(listScope)) !== null) {
+      // 取链接前后一小段上下文以提取封面图和时长
+      const ctxStart = Math.max(0, m.index - 400)
+      const ctxEnd = Math.min(listScope.length, m.index + m[0].length + 400)
+      const ctxBlock = listScope.slice(ctxStart, ctxEnd)
+      upsertCandidate(m[2], m[1], m[3] || "", m[4], ctxBlock)
+    }
+  }
+
+  const threads: ThreadSummary[] = []
+  for (const tid of order) {
+    const item = byTid.get(tid)
+    if (!item || !item.title) continue
     threads.push({
-      tid: best.tid,
-      title: best.title,
-      url: resolveUrl(best.href, origin),
-      author: author || "匿名",
-      time: time || "",
+      tid: item.tid,
+      title: item.title,
+      url: item.url,
+      author: item.author,
+      time: item.time,
+      coverUrl: item.coverUrl,
+      duration: item.duration,
     })
   }
-
-  // 2. 兜底：若列表非 <li> 结构（如 <div>/<tr> 卡片），直接提取带有效标题的帖子链接
-  if (threads.length === 0) {
-    hrefPattern.lastIndex = 0
-    let match: RegExpExecArray | null
-    while ((match = hrefPattern.exec(listScope)) !== null) {
-      const tid = match[2]
-      const title = stripTags(match[4]).replace(/\s+/g, " ").trim()
-      if (!tid || !title || seen.has(tid) || /^\d+$/.test(title) || title.length < 2) continue
-      seen.add(tid)
-      threads.push({
-        tid,
-        title,
-        url: resolveUrl(match[1], origin),
-        author: "论坛用户",
-        time: "",
-      })
-    }
-  }
-
   return threads
 }
 

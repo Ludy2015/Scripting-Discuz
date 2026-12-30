@@ -13,6 +13,8 @@ export interface ThreadSummary {
   url: string
   author: string
   time: string
+  coverUrl?: string
+  duration?: string
 }
 
 export type ContentBlock =
