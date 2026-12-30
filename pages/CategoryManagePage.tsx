@@ -94,7 +94,11 @@ export function CategoryManagePage({ onCategoriesChange }: CategoryManagePagePro
   }
 
   return (
-    <List navigationTitle="分类管理" navigationBarTitleDisplayMode="inline">
+    <List
+      navigationTitle="分类管理"
+      navigationBarTitleDisplayMode="inline"
+      toolbarVisibility={{ visibility: "hidden", bars: ["tabBar"] }}
+    >
       <Section header={<Text>{editingId ? "编辑分类" : "新增分类"}</Text>}>
         <TextField
           title="分类名称"

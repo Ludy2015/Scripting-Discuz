@@ -1,9 +1,45 @@
-import { Button, HStack, Image, ProgressView, Spacer, Text, VStack, useState } from "scripting"
+import { Button, HStack, Image, Navigation, ProgressView, Spacer, Text, VStack, useState } from "scripting"
 import { downloadAttachmentToTemp, downloadImageToTemp } from "../services/imageCache"
 import type { ContentBlock } from "../types/forum"
 
 interface RichContentViewProps {
   blocks: ContentBlock[]
+}
+
+function ImagePreviewModal({ url, filePath }: { url: string; filePath?: string }) {
+  const dismiss = Navigation.useDismiss()
+
+  return (
+    <VStack
+      spacing={12}
+      padding={16}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      background="black"
+    >
+      <HStack>
+        <Spacer />
+        <Button title="关闭" foregroundStyle="white" action={() => dismiss()} />
+      </HStack>
+      <Spacer />
+      {filePath ? (
+        <Image
+          filePath={filePath}
+          resizable
+          scaleToFit
+          frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+        />
+      ) : (
+        <Image
+          imageUrl={url}
+          placeholder={<ProgressView />}
+          resizable
+          scaleToFit
+          frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+        />
+      )}
+      <Spacer />
+    </VStack>
+  )
 }
 
 function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
@@ -28,15 +64,51 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
       })
   }
 
+  const handleOpenPreview = async () => {
+    try {
+      const localPath = fallbackPath || (await downloadImageToTemp(url).catch(() => ""))
+      const ql = (globalThis as Record<string, unknown>).QuickLook as
+        | { previewImage?: (img: unknown, fullscreen?: boolean) => Promise<void> }
+        | undefined
+      const uiImageApi = (globalThis as Record<string, unknown>).UIImage as
+        | { fromFile?: (p: string) => unknown }
+        | undefined
+
+      if (localPath && ql?.previewImage && uiImageApi?.fromFile) {
+        const uiImg = uiImageApi.fromFile(localPath)
+        if (uiImg) {
+          await ql.previewImage(uiImg, true)
+          return
+        }
+      }
+
+      await Navigation.present({
+        element: <ImagePreviewModal url={url} filePath={localPath || undefined} />,
+        modalPresentationStyle: "fullScreen",
+      })
+    } catch {
+      await Navigation.present({
+        element: <ImagePreviewModal url={url} filePath={fallbackPath || undefined} />,
+        modalPresentationStyle: "fullScreen",
+      })
+    }
+  }
+
   if (fallbackPath) {
     return (
-      <Image
-        filePath={fallbackPath}
-        resizable
-        scaleToFit
-        frame={{ maxWidth: 340, height: 220 }}
-        clipShape={{ type: "rect", cornerRadius: 8 }}
-      />
+      <Button action={handleOpenPreview}>
+        <HStack frame={{ maxWidth: "infinity" }}>
+          <Spacer />
+          <Image
+            filePath={fallbackPath}
+            resizable
+            scaleToFit
+            frame={{ maxWidth: 340, height: 220 }}
+            clipShape={{ type: "rect", cornerRadius: 8 }}
+          />
+          <Spacer />
+        </HStack>
+      </Button>
     )
   }
 
@@ -71,15 +143,21 @@ function RemoteImageBlock({ url, alt }: { url: string; alt?: string }) {
   }
 
   return (
-    <Image
-      imageUrl={url}
-      placeholder={<ProgressView />}
-      resizable
-      scaleToFit
-      frame={{ maxWidth: 340, height: 220 }}
-      clipShape={{ type: "rect", cornerRadius: 8 }}
-      onError={(err) => triggerFallbackDownload(err)}
-    />
+    <Button action={handleOpenPreview}>
+      <HStack frame={{ maxWidth: "infinity" }}>
+        <Spacer />
+        <Image
+          imageUrl={url}
+          placeholder={<ProgressView />}
+          resizable
+          scaleToFit
+          frame={{ maxWidth: 340, height: 220 }}
+          clipShape={{ type: "rect", cornerRadius: 8 }}
+          onError={(err) => triggerFallbackDownload(err)}
+        />
+        <Spacer />
+      </HStack>
+    </Button>
   )
 }
 
@@ -172,59 +250,60 @@ function AttachmentLinkBlock({ text, url }: { text: string; url: string }) {
   )
 }
 
+export function ContentBlockRow({ block }: { block: ContentBlock }) {
+  if (block.type === "text") {
+    return (
+      <Text font="body" foregroundStyle="primary">
+        {block.text}
+      </Text>
+    )
+  }
+
+  if (block.type === "quote") {
+    return (
+      <VStack
+        alignment="leading"
+        spacing={4}
+        padding={10}
+        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+      >
+        <Text font="caption" foregroundStyle="secondary">
+          引用
+        </Text>
+        <Text font="subheadline" foregroundStyle="secondary">
+          {block.text}
+        </Text>
+      </VStack>
+    )
+  }
+
+  if (block.type === "code") {
+    return (
+      <VStack
+        alignment="leading"
+        padding={10}
+        background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+      >
+        <Text font="caption" foregroundStyle="primary">
+          {block.text}
+        </Text>
+      </VStack>
+    )
+  }
+
+  if (block.type === "image") {
+    return <RemoteImageBlock url={block.url} alt={block.alt} />
+  }
+
+  return <AttachmentLinkBlock text={block.text} url={block.url} />
+}
+
 export function RichContentView({ blocks }: RichContentViewProps) {
   return (
-    <VStack alignment="leading" spacing={10}>
-      {blocks.map((block, index) => {
-        if (block.type === "text") {
-          return (
-            <Text key={index} font="body" foregroundStyle="primary">
-              {block.text}
-            </Text>
-          )
-        }
-
-        if (block.type === "quote") {
-          return (
-            <HStack
-              key={index}
-              spacing={8}
-              padding={10}
-              background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
-            >
-              <VStack alignment="leading" spacing={4}>
-                <Text font="caption" foregroundStyle="secondary">
-                  引用
-                </Text>
-                <Text font="subheadline" foregroundStyle="secondary">
-                  {block.text}
-                </Text>
-              </VStack>
-            </HStack>
-          )
-        }
-
-        if (block.type === "code") {
-          return (
-            <VStack
-              key={index}
-              alignment="leading"
-              padding={10}
-              background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
-            >
-              <Text font="caption" foregroundStyle="primary">
-                {block.text}
-              </Text>
-            </VStack>
-          )
-        }
-
-        if (block.type === "image") {
-          return <RemoteImageBlock key={index} url={block.url} alt={block.alt} />
-        }
-
-        return <AttachmentLinkBlock key={index} text={block.text} url={block.url} />
-      })}
+    <VStack alignment="leading" spacing={12}>
+      {blocks.map((block, index) => (
+        <ContentBlockRow key={index} block={block} />
+      ))}
     </VStack>
   )
 }

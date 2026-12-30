@@ -21,7 +21,10 @@ function RootTabView() {
 }
 
 async function run() {
-  await Navigation.present(<RootTabView />)
+  await Navigation.present({
+    element: <RootTabView />,
+    modalPresentationStyle: "fullScreen",
+  })
   Script.exit()
 }
 

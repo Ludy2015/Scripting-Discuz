@@ -69,6 +69,7 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
     <List
       navigationTitle={category.name}
       navigationBarTitleDisplayMode="inline"
+      toolbarVisibility={{ visibility: "hidden", bars: ["tabBar"] }}
       toolbar={{
         topBarTrailing: <Button title="刷新" action={() => loadThreads(1, false)} />,
       }}

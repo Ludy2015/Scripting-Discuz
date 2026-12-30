@@ -17,7 +17,11 @@ interface GroupSubPageProps {
 
 export function GroupSubPage({ groupName, items }: GroupSubPageProps) {
   return (
-    <List navigationTitle={groupName} navigationBarTitleDisplayMode="inline">
+    <List
+      navigationTitle={groupName}
+      navigationBarTitleDisplayMode="inline"
+      toolbarVisibility={{ visibility: "hidden", bars: ["tabBar"] }}
+    >
       <Section header={<Text>版块列表</Text>}>
         {items.map((category) => (
           <NavigationLink

@@ -1,6 +1,7 @@
 import {
   Button,
   HStack,
+  Image,
   List,
   ProgressView,
   Section,
@@ -10,8 +11,9 @@ import {
   useEffect,
   useState,
 } from "scripting"
-import { RichContentView } from "../components/RichContentView"
+import { ContentBlockRow } from "../components/RichContentView"
 import { fetchThreadMainPost } from "../services/discuz"
+import { openAttachmentInBrowser } from "../services/imageCache"
 import type { ThreadMainPost } from "../types/forum"
 
 interface ThreadDetailPageProps {
@@ -38,6 +40,14 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
     }
   }
 
+  const handleOpenInBrowser = async () => {
+    try {
+      await openAttachmentInBrowser(threadUrl, post?.title || initialTitle)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err))
+    }
+  }
+
   useEffect(() => {
     loadMainPost()
   }, [tid, threadUrl])
@@ -46,11 +56,17 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
     <List
       navigationTitle={post?.title || initialTitle}
       navigationBarTitleDisplayMode="inline"
+      refreshable={loadMainPost}
+      toolbarVisibility={{ visibility: "hidden", bars: ["tabBar"] }}
       toolbar={{
-        topBarTrailing: <Button title="刷新" action={loadMainPost} />,
+        topBarTrailing: (
+          <Button action={handleOpenInBrowser}>
+            <Image systemName="safari" />
+          </Button>
+        ),
       }}
     >
-      {loading ? (
+      {loading && !post ? (
         <Section>
           <HStack spacing={10}>
             <ProgressView />
@@ -70,18 +86,31 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
 
       {post ? (
         <Section>
-          <VStack alignment="leading" spacing={12} padding={{ vertical: 4 }}>
-            <RichContentView blocks={post.blocks} />
-            <HStack spacing={8} padding={{ top: 6 }}>
-              <Text font="caption" foregroundStyle="secondary">
-                发帖人: {post.author}
-              </Text>
-              <Spacer />
-              <Text font="caption" foregroundStyle="secondary">
-                创建时间: {post.time || "未知"}
-              </Text>
-            </HStack>
-          </VStack>
+          <Text font="title3" bold foregroundStyle="primary">
+            {post.title}
+          </Text>
+        </Section>
+      ) : null}
+
+      {post ? (
+        <Section header={<Text>正文内容（下拉刷新）</Text>}>
+          {post.blocks.map((block, index) => (
+            <ContentBlockRow key={index} block={block} />
+          ))}
+        </Section>
+      ) : null}
+
+      {post ? (
+        <Section>
+          <HStack spacing={8}>
+            <Text font="caption" foregroundStyle="secondary">
+              发帖人: {post.author}
+            </Text>
+            <Spacer />
+            <Text font="caption" foregroundStyle="secondary">
+              创建时间: {post.time || "未知"}
+            </Text>
+          </HStack>
         </Section>
       ) : null}
     </List>

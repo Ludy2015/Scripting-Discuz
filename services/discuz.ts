@@ -603,17 +603,41 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
     .replace(/<script[\s\S]*?<\/script>/gi, "")
     .replace(/<style[\s\S]*?<\/style>/gi, "")
     .replace(/<i\b[^>]*class=["'][^"']*\bpstatus\b[^"']*["'][^>]*>[\s\S]*?<\/i>/gi, "")
+    .replace(/<div\b[^>]*class=["'][^"']*\btip\b[^"']*["'][^>]*>[\s\S]*?<\/div>/gi, "")
 
   const tokenRegex =
     /(<blockquote[\s\S]*?<\/blockquote>|<pre[\s\S]*?<\/pre>|<img\b[^>]*>|<a\b[^>]*>[\s\S]*?<\/a>)/gi
 
   let lastIndex = 0
   let match: RegExpExecArray | null
+  const seenImages = new Set<string>()
+
+  const pushCleanText = (raw: string) => {
+    const text = raw
+      .replace(/本帖最后由[\s\S]*?编辑/g, "")
+      .replace(/(?:下载附件|保存到相册|点击文件名下载附件|上传)\s*/g, "")
+      .replace(/\([\d.]+\s*[KMG]B,\s*下载次数:\s*\d+\)/gi, "")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim()
+    if (!text) return
+    const last = blocks[blocks.length - 1]
+    if (last && last.type === "text") {
+      last.text = `${last.text}\n\n${text}`
+    } else {
+      blocks.push({ type: "text", text })
+    }
+  }
+
+  const pushImage = (imgBlock: ContentBlock | null) => {
+    if (!imgBlock || imgBlock.type !== "image") return
+    if (seenImages.has(imgBlock.url)) return
+    seenImages.add(imgBlock.url)
+    blocks.push(imgBlock)
+  }
 
   while ((match = tokenRegex.exec(cleaned)) !== null) {
     if (match.index > lastIndex) {
-      const text = stripTags(cleaned.slice(lastIndex, match.index))
-      if (text) blocks.push({ type: "text", text })
+      pushCleanText(stripTags(cleaned.slice(lastIndex, match.index)))
     }
 
     const fragment = match[0]
@@ -624,26 +648,30 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
       const text = stripTags(fragment)
       if (text) blocks.push({ type: "code", text })
     } else if (/^<img/i.test(fragment)) {
-      const imgBlock = extractImageBlockFromTag(fragment, origin)
-      if (imgBlock) blocks.push(imgBlock)
+      pushImage(extractImageBlockFromTag(fragment, origin))
     } else if (/^<a/i.test(fragment)) {
       // 先提取 <a> 内部嵌套的 <img>（Discuz 常见点击查看大图格式）
       const nestedImgs = fragment.match(/<img\b[^>]*>/gi) || []
       for (const imgTag of nestedImgs) {
-        const imgBlock = extractImageBlockFromTag(imgTag, origin)
-        if (imgBlock) blocks.push(imgBlock)
+        pushImage(extractImageBlockFromTag(imgTag, origin))
       }
 
       const hrefMatch = fragment.match(/href=["']([^"']+)["']/i)
       const text = stripTags(fragment)
-      if (hrefMatch?.[1] && text && !/^javascript:/i.test(hrefMatch[1])) {
+      const href = hrefMatch?.[1] || ""
+      const isFileLink =
+        /\.(?:txt|torrent|zip|rar|7z|pdf|mp4|mkv|exe|apk)(?:$|\?)/i.test(href) ||
+        /\.(?:txt|torrent|zip|rar|7z|pdf|mp4|mkv|exe|apk)$/i.test(text) ||
+        (/mod=attachment/i.test(href) && nestedImgs.length === 0)
+
+      if (href && text && !/^javascript:/i.test(href) && (nestedImgs.length === 0 || isFileLink)) {
         blocks.push({
           type: "link",
           text,
-          url: resolveUrl(hrefMatch[1], origin),
+          url: resolveUrl(href, origin),
         })
-      } else if (text) {
-        blocks.push({ type: "text", text })
+      } else if (text && nestedImgs.length === 0) {
+        pushCleanText(text)
       }
     }
 
@@ -651,8 +679,7 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
   }
 
   if (lastIndex < cleaned.length) {
-    const tail = stripTags(cleaned.slice(lastIndex))
-    if (tail) blocks.push({ type: "text", text: tail })
+    pushCleanText(stripTags(cleaned.slice(lastIndex)))
   }
 
   return blocks
