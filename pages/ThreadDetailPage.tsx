@@ -91,7 +91,7 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl, isVideo }: Thre
         <Section>
           <HStack spacing={10}>
             <ProgressView />
-            <Text foregroundStyle="secondary">正在加载主楼内容...</Text>
+            <Text foregroundStyle="secondary">正在加载内容...</Text>
           </HStack>
         </Section>
       ) : null}
@@ -107,37 +107,34 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl, isVideo }: Thre
 
       {post ? (
         <Section>
-          <Text font="title3" bold foregroundStyle="primary">
-            {post.title}
-          </Text>
+          <VStack alignment="leading" spacing={8} padding={{ vertical: 4 }}>
+            <Text font="headline" bold foregroundStyle="primary">
+              {post.title}
+            </Text>
+            <HStack spacing={8}>
+              <Text font="caption" foregroundStyle="secondary">
+                发帖人: {post.author}
+              </Text>
+              <Spacer />
+              <Text font="caption" foregroundStyle="secondary">
+                {post.time || "未知时间"}
+              </Text>
+            </HStack>
+          </VStack>
         </Section>
       ) : null}
 
       {post?.videoUrl ? (
-        <Section header={<Text>在线视频播放</Text>}>
+        <Section>
           <VideoPlayerBox videoUrl={post.videoUrl} />
         </Section>
       ) : null}
 
       {post && post.blocks.length > 0 ? (
-        <Section header={<Text>{post.videoUrl ? "视频简介" : "正文内容（下拉刷新）"}</Text>}>
+        <Section header={<Text>{post.videoUrl ? "视频简介" : "正文"}</Text>}>
           {post.blocks.map((block, index) => (
             <ContentBlockRow key={index} block={block} />
           ))}
-        </Section>
-      ) : null}
-
-      {post ? (
-        <Section>
-          <HStack spacing={8}>
-            <Text font="caption" foregroundStyle="secondary">
-              发帖人: {post.author}
-            </Text>
-            <Spacer />
-            <Text font="caption" foregroundStyle="secondary">
-              创建时间: {post.time || "未知"}
-            </Text>
-          </HStack>
         </Section>
       ) : null}
     </List>

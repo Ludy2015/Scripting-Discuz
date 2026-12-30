@@ -49,53 +49,56 @@ function CoverImage({ coverUrl, duration }: { coverUrl?: string; duration?: stri
       }
     : undefined
 
-  if (fallbackPath) {
-    return (
-      <Image
-        filePath={fallbackPath}
-        resizable
-        scaleToFit
-        frame={{ maxWidth: "infinity", height: 115 }}
-        clipShape={{ type: "rect", cornerRadius: 8 }}
-        overlay={durationOverlay}
-      />
-    )
-  }
-
-  if (coverUrl && !failed) {
-    return (
-      <Image
-        imageUrl={coverUrl}
-        placeholder={<ProgressView />}
-        resizable
-        scaleToFit
-        frame={{ maxWidth: "infinity", height: 115 }}
-        clipShape={{ type: "rect", cornerRadius: 8 }}
-        overlay={durationOverlay}
-        onError={handleImageError}
-      />
-    )
-  }
-
   return (
     <VStack
       frame={{ maxWidth: "infinity", height: 115 }}
       background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+      clipShape={{ type: "rect", cornerRadius: 8 }}
       overlay={durationOverlay}
     >
-      <Spacer />
-      <HStack>
-        <Spacer />
+      {fallbackPath ? (
         <Image
-          systemName="play.rectangle.fill"
-          foregroundStyle="secondary"
+          filePath={fallbackPath}
           resizable
-          scaleToFit
-          frame={{ width: 28, height: 22 }}
+          scaleToFill
+          frame={{ maxWidth: "infinity", height: 115 }}
         />
-        <Spacer />
-      </HStack>
-      <Spacer />
+      ) : coverUrl && !failed ? (
+        <Image
+          imageUrl={coverUrl}
+          placeholder={
+            <VStack frame={{ maxWidth: "infinity", height: 115 }}>
+              <Spacer />
+              <HStack>
+                <Spacer />
+                <ProgressView />
+                <Spacer />
+              </HStack>
+              <Spacer />
+            </VStack>
+          }
+          resizable
+          scaleToFill
+          frame={{ maxWidth: "infinity", height: 115 }}
+          onError={handleImageError}
+        />
+      ) : (
+        <VStack frame={{ maxWidth: "infinity", height: 115 }}>
+          <Spacer />
+          <HStack>
+            <Spacer />
+            <Image
+              systemName="play.rectangle.fill"
+              foregroundStyle="secondary"
+              resizable
+              scaleToFit
+              frame={{ width: 28, height: 22 }}
+            />
+            <Spacer />
+          </HStack>
+          <Spacer />
+        </VStack>
+      )}
     </VStack>
   )
 }
@@ -120,7 +123,7 @@ function VideoGridCard({ thread }: { thread: ThreadSummary }) {
         background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 10 } }}
       >
         <CoverImage coverUrl={thread.coverUrl} duration={thread.duration} />
-        <Text font="subheadline" bold foregroundStyle="primary">
+        <Text font="subheadline" bold foregroundStyle="black">
           {thread.title}
         </Text>
       </VStack>

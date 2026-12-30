@@ -13,16 +13,12 @@ const EXTERNAL_PLAYERS: { name: string; buildUrl: (videoUrl: string) => string }
 ]
 
 export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
-  const [playing, setPlaying] = useState(false)
-  const [copied, setCopied] = useState(false)
+  const [statusTip, setStatusTip] = useState("")
   const [playerError, setPlayerError] = useState("")
 
   const player = useMemo(() => {
     const p = new AVPlayer()
     p.setSource(videoUrl)
-    p.onTimeControlStatusChanged = (status) => {
-      setPlaying(status === TimeControlStatus.playing)
-    }
     p.onError = (message) => {
       setPlayerError(message)
     }
@@ -37,25 +33,14 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
     }
   }, [player])
 
-  const copyVideoUrl = async (silent = false) => {
+  const copyVideoUrl = async () => {
     try {
       const pasteboard = (globalThis as Record<string, unknown>).Pasteboard as
         | { setString?: (value: string) => Promise<void> }
         | undefined
       if (pasteboard && typeof pasteboard.setString === "function") {
         await pasteboard.setString(videoUrl)
-        setCopied(true)
-        if (!silent) {
-          const dialog = (globalThis as Record<string, unknown>).Dialog as
-            | { alert?: (opts: { title?: string; message: string }) => Promise<void> }
-            | undefined
-          if (dialog && typeof dialog.alert === "function") {
-            await dialog.alert({
-              title: "已复制",
-              message: "视频播放地址已复制到粘贴板",
-            })
-          }
-        }
+        setStatusTip("已复制播放地址到粘贴板")
       }
     } catch {
       // 忽略异常
@@ -71,27 +56,15 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
         const opened = await safari.openURL(schemeUrl)
         if (opened) return
       }
-      await copyVideoUrl(true)
-      const dialog = (globalThis as Record<string, unknown>).Dialog as
-        | { alert?: (opts: { title?: string; message: string }) => Promise<void> }
-        | undefined
-      if (dialog && typeof dialog.alert === "function") {
-        await dialog.alert({
-          title: `未打开 ${playerName}`,
-          message: "可能未安装该播放器，已自动复制视频播放地址到粘贴板",
-        })
-      }
+      await copyVideoUrl()
+      setStatusTip(`未检测到 ${playerName}，已自动复制播放地址`)
     } catch {
-      await copyVideoUrl(false)
+      await copyVideoUrl()
     }
   }
 
-  const handlePlayAction = async () => {
-    if (playing) {
-      player.pause()
-      return
-    }
-
+  const handleOpenExternalPicker = async () => {
+    setStatusTip("")
     const dialog = (globalThis as Record<string, unknown>).Dialog as
       | {
           actionSheet?: (opts: {
@@ -104,49 +77,56 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
       | undefined
 
     if (!dialog || typeof dialog.actionSheet !== "function") {
-      player.play()
+      await copyVideoUrl()
       return
     }
 
     const idx = await dialog.actionSheet({
-      title: "选择播放方式",
+      title: "选择外部播放器",
       cancelButton: true,
       actions: [
-        { label: "内置播放器播放" },
         ...EXTERNAL_PLAYERS.map((item) => ({ label: item.name })),
         { label: "复制视频地址" },
       ],
     })
 
     if (idx === null || idx === undefined) return
-    if (idx === 0) {
-      player.play()
-      return
-    }
-    const extIdx = idx - 1
-    if (extIdx >= 0 && extIdx < EXTERNAL_PLAYERS.length) {
-      const target = EXTERNAL_PLAYERS[extIdx]
+    if (idx >= 0 && idx < EXTERNAL_PLAYERS.length) {
+      const target = EXTERNAL_PLAYERS[idx]
       await handleOpenExternalPlayer(target.name, target.buildUrl(videoUrl))
       return
     }
-    if (idx === EXTERNAL_PLAYERS.length + 1) {
-      await copyVideoUrl(false)
+    if (idx === EXTERNAL_PLAYERS.length) {
+      await copyVideoUrl()
     }
   }
 
   return (
     <VStack alignment="leading" spacing={10}>
-      <VideoPlayer player={player} frame={{ maxWidth: "infinity", height: 220 }} />
+      <VideoPlayer
+        player={player}
+        frame={{ maxWidth: "infinity", height: 220 }}
+        clipShape={{ type: "rect", cornerRadius: 10 }}
+      />
       {playerError ? (
         <Text font="caption" foregroundStyle="red">
           播放器提示：{playerError}
         </Text>
       ) : null}
-      <HStack spacing={12}>
-        <Button title={playing ? "暂停" : "播放"} action={handlePlayAction} />
+      <HStack>
         <Spacer />
-        <Button title={copied ? "已复制地址" : "复制视频地址"} action={() => copyVideoUrl(false)} />
+        <Button title="外部播放器播放" action={handleOpenExternalPicker} />
+        <Spacer />
       </HStack>
+      {statusTip ? (
+        <HStack>
+          <Spacer />
+          <Text font="caption" foregroundStyle="secondary">
+            {statusTip}
+          </Text>
+          <Spacer />
+        </HStack>
+      ) : null}
     </VStack>
   )
 }
