@@ -103,20 +103,18 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
               />
             }
           >
-            <VStack alignment="leading" spacing={4}>
+            <VStack alignment="leading" spacing={8} padding={{ vertical: 4 }}>
               <Text font="headline" foregroundStyle="primary">
                 {thread.title}
               </Text>
-              <HStack>
+              <HStack spacing={8}>
                 <Text font="caption" foregroundStyle="secondary">
-                  {thread.author}
+                  发帖人: {thread.author}
                 </Text>
                 <Spacer />
-                {thread.time ? (
-                  <Text font="caption" foregroundStyle="secondary">
-                    {thread.time}
-                  </Text>
-                ) : null}
+                <Text font="caption" foregroundStyle="secondary">
+                  {thread.time || "未知时间"}
+                </Text>
               </HStack>
             </VStack>
           </NavigationLink>

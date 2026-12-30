@@ -69,16 +69,19 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl }: ThreadDetailP
       ) : null}
 
       {post ? (
-        <Section
-          header={
-            <HStack>
-              <Text>{post.author}</Text>
+        <Section>
+          <VStack alignment="leading" spacing={12} padding={{ vertical: 4 }}>
+            <RichContentView blocks={post.blocks} />
+            <HStack spacing={8} padding={{ top: 6 }}>
+              <Text font="caption" foregroundStyle="secondary">
+                发帖人: {post.author}
+              </Text>
               <Spacer />
-              {post.time ? <Text>{post.time}</Text> : null}
+              <Text font="caption" foregroundStyle="secondary">
+                创建时间: {post.time || "未知"}
+              </Text>
             </HStack>
-          }
-        >
-          <RichContentView blocks={post.blocks} />
+          </VStack>
         </Section>
       ) : null}
     </List>

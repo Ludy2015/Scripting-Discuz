@@ -573,6 +573,27 @@ export async function fetchCategoryThreads(
   return { threads, hasNextPage }
 }
 
+function extractImageBlockFromTag(imgTag: string, origin: string): ContentBlock | null {
+  const pickAttr = (attr: string) => {
+    const m = imgTag.match(new RegExp(`\\b${attr}=["']([^"']+)["']`, "i"))
+    return m?.[1] || ""
+  }
+  const candidates = [
+    pickAttr("zoomfile"),
+    pickAttr("file"),
+    pickAttr("data-original"),
+    pickAttr("src"),
+  ].filter((u) => u && !/static\/image\/(?:smiley|common\/none|common\/loading)/i.test(u))
+  const rawSrc = candidates[0] || ""
+  if (!rawSrc) return null
+  const altMatch = imgTag.match(/\balt=["']([^"']*)["']/i)
+  return {
+    type: "image",
+    url: resolveUrl(rawSrc, origin),
+    alt: altMatch?.[1] || "",
+  }
+}
+
 /**
  * 将主楼正文 HTML 拆分为原生内容块，过滤表情图标等无关元素
  */
@@ -603,29 +624,19 @@ export function parseMainPostBlocks(html: string, origin: string): ContentBlock[
       const text = stripTags(fragment)
       if (text) blocks.push({ type: "code", text })
     } else if (/^<img/i.test(fragment)) {
-      const pickAttr = (attr: string) => {
-        const m = fragment.match(new RegExp(`\\b${attr}=["']([^"']+)["']`, "i"))
-        return m?.[1] || ""
-      }
-      const candidates = [
-        pickAttr("zoomfile"),
-        pickAttr("file"),
-        pickAttr("data-original"),
-        pickAttr("src"),
-      ].filter((u) => u && !/static\/image\/(?:smiley|common\/none|common\/loading)/i.test(u))
-      const rawSrc = candidates[0] || ""
-      const altMatch = fragment.match(/\balt=["']([^"']*)["']/i)
-      if (rawSrc) {
-        blocks.push({
-          type: "image",
-          url: resolveUrl(rawSrc, origin),
-          alt: altMatch?.[1] || "",
-        })
-      }
+      const imgBlock = extractImageBlockFromTag(fragment, origin)
+      if (imgBlock) blocks.push(imgBlock)
     } else if (/^<a/i.test(fragment)) {
+      // 先提取 <a> 内部嵌套的 <img>（Discuz 常见点击查看大图格式）
+      const nestedImgs = fragment.match(/<img\b[^>]*>/gi) || []
+      for (const imgTag of nestedImgs) {
+        const imgBlock = extractImageBlockFromTag(imgTag, origin)
+        if (imgBlock) blocks.push(imgBlock)
+      }
+
       const hrefMatch = fragment.match(/href=["']([^"']+)["']/i)
       const text = stripTags(fragment)
-      if (hrefMatch?.[1] && text) {
+      if (hrefMatch?.[1] && text && !/^javascript:/i.test(hrefMatch[1])) {
         blocks.push({
           type: "link",
           text,

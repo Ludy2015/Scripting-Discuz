@@ -58,24 +58,48 @@ export async function downloadImageToTemp(url: string): Promise<string> {
     headers.Cookie = cookie
   }
 
-  const response = await fetch(url, { headers })
-  if (!response.ok) {
-    throw new Error(`HTTP ${response.status}`)
+  let rawData: unknown = null
+  let ext = guessExtension(url, null)
+  let lastError = ""
+
+  try {
+    const response = await fetch(url, { headers })
+    if (!response.ok) {
+      lastError = `HTTP ${response.status}`
+    } else {
+      const ct = response.headers.get("content-type") || ""
+      if (ct.includes("text/html")) {
+        lastError = "返回了 HTML 非图片"
+      } else {
+        const buffer = await response.arrayBuffer()
+        rawData =
+          typeof dataApi.fromArrayBuffer === "function"
+            ? dataApi.fromArrayBuffer(buffer)
+            : typeof dataApi.fromUint8Array === "function"
+              ? dataApi.fromUint8Array(new Uint8Array(buffer))
+              : null
+        ext = guessExtension(url, ct)
+      }
+    }
+  } catch (err) {
+    lastError = err instanceof Error ? err.message : String(err)
   }
 
-  const buffer = await response.arrayBuffer()
-  const rawData =
-    typeof dataApi.fromArrayBuffer === "function"
-      ? dataApi.fromArrayBuffer(buffer)
-      : typeof dataApi.fromUint8Array === "function"
-        ? dataApi.fromUint8Array(new Uint8Array(buffer))
-        : null
+  // 若 fetch 失败（如需要 HttpOnly Cookie / 同源防盗链），尝试通过 WebView 会话下载
+  if (!rawData) {
+    const wv = await downloadViaWebView(
+      normalizeDownloadUrl(url),
+      dataApi as GlobalDataLike & { fromBase64String?: (b64: string) => unknown }
+    )
+    if (wv?.rawData) {
+      rawData = wv.rawData
+    }
+  }
 
   if (!rawData) {
-    throw new Error("无法将图片二进制转换为 Scripting Data")
+    throw new Error(lastError || "无法下载图片数据")
   }
 
-  const ext = guessExtension(url, response.headers.get("content-type"))
   const dir = fm.temporaryDirectory.replace(/\/+$/, "")
   const filePath = `${dir}/discuz_img_${hashUrl(url)}.${ext}`
 
