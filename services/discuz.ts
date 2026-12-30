@@ -9,7 +9,7 @@ const STORAGE_CHARSET_KEY = "discuz_charset"
 const STORAGE_COOKIE_KEY = "discuz_cookie"
 const STORAGE_FETCH_MODE_KEY = "discuz_fetch_mode"
 const STORAGE_CATEGORIES_KEY = "discuz_categories"
-const STORAGE_CAT_MIGRATED_KEY = "discuz_categories_preset_v070"
+const STORAGE_CAT_MIGRATED_KEY = "discuz_categories_preset_v091"
 const memoryStore = new Map<string, string>()
 
 export type FetchMode = "webview" | "fetch"
@@ -27,64 +27,64 @@ function presetItem(key: string, group: string, name: string, icon: string, fid 
 
 export const PRESET_CATEGORIES: ForumCategory[] = [
   // 原创BT电影
-  presetItem("bt_gcyc", "原创BT电影", "国产原创", "film.fill"),
-  presetItem("bt_yzwmyc", "原创BT电影", "亚洲无码原创", "film.fill"),
-  presetItem("bt_yzymyc", "原创BT电影", "亚洲有码原创", "film.fill"),
-  presetItem("bt_gqzwzm", "原创BT电影", "高清中文字幕", "film.fill"),
-  presetItem("bt_sjxz", "原创BT电影", "三级写真", "film.fill"),
-  presetItem("bt_vr", "原创BT电影", "VR视频区", "film.fill"),
-  presetItem("bt_srym", "原创BT电影", "素人有码系列", "film.fill"),
-  presetItem("bt_omwm", "原创BT电影", "欧美无码", "film.fill"),
-  presetItem("bt_4k", "原创BT电影", "4K原版", "film.fill"),
-  presetItem("bt_hgzb", "原创BT电影", "韩国主播", "film.fill"),
-  presetItem("bt_dmyc", "原创BT电影", "动漫原创", "film.fill"),
+  presetItem("bt_gcyc", "原创BT电影", "国产原创", "film.fill", "2"),
+  presetItem("bt_yzwmyc", "原创BT电影", "亚洲无码原创", "film.fill", "36"),
+  presetItem("bt_yzymyc", "原创BT电影", "亚洲有码原创", "film.fill", "37"),
+  presetItem("bt_gqzwzm", "原创BT电影", "高清中文字幕", "film.fill", "103"),
+  presetItem("bt_sjxz", "原创BT电影", "三级写真", "film.fill", "107"),
+  presetItem("bt_vr", "原创BT电影", "VR视频区", "film.fill", "160"),
+  presetItem("bt_srym", "原创BT电影", "素人有码系列", "film.fill", "104"),
+  presetItem("bt_omwm", "原创BT电影", "欧美无码", "film.fill", "38"),
+  presetItem("bt_4k", "原创BT电影", "4K原版", "film.fill", "151"),
+  presetItem("bt_hgzb", "原创BT电影", "韩国主播", "film.fill", "152"),
+  presetItem("bt_dmyc", "原创BT电影", "动漫原创", "film.fill", "39"),
 
   // 在线视频区
-  presetItem("ol_gczp", "在线视频区", "国产自拍", "play.rectangle.fill"),
-  presetItem("ol_zwzm", "在线视频区", "中文字幕", "play.rectangle.fill"),
-  presetItem("ol_rhwm", "在线视频区", "日韩无码", "play.rectangle.fill"),
-  presetItem("ol_rhym", "在线视频区", "日韩有码", "play.rectangle.fill"),
-  presetItem("ol_omfq", "在线视频区", "欧美风情", "play.rectangle.fill"),
-  presetItem("ol_ktdm", "在线视频区", "卡通动漫", "play.rectangle.fill"),
-  presetItem("ol_jqsj", "在线视频区", "剧情三级", "play.rectangle.fill"),
+  presetItem("ol_gczp", "在线视频区", "国产自拍", "play.rectangle.fill", "41"),
+  presetItem("ol_zwzm", "在线视频区", "中文字幕", "play.rectangle.fill", "109"),
+  presetItem("ol_rhwm", "在线视频区", "日韩无码", "play.rectangle.fill", "42"),
+  presetItem("ol_rhym", "在线视频区", "日韩有码", "play.rectangle.fill", "43"),
+  presetItem("ol_omfq", "在线视频区", "欧美风情", "play.rectangle.fill", "44"),
+  presetItem("ol_ktdm", "在线视频区", "卡通动漫", "play.rectangle.fill", "45"),
+  presetItem("ol_jqsj", "在线视频区", "剧情三级", "play.rectangle.fill", "46"),
 
   // 原档收藏
-  presetItem("raw_ztzm", "原档收藏", "自提字幕区", "tray.full.fill"),
-  presetItem("raw_zyzm", "原档收藏", "自译字幕区", "tray.full.fill"),
-  presetItem("raw_zmfx", "原档收藏", "字幕分享区", "tray.full.fill"),
-  presetItem("raw_xzq", "原档收藏", "新作区", "tray.full.fill"),
+  presetItem("raw_ztzm", "原档收藏", "自提字幕区", "tray.full.fill", "145"),
+  presetItem("raw_zyzm", "原档收藏", "自译字幕区", "tray.full.fill", "146"),
+  presetItem("raw_zmfx", "原档收藏", "字幕分享区", "tray.full.fill", "121"),
+  presetItem("raw_xzq", "原档收藏", "新作区", "tray.full.fill", "159"),
 
   // 色花图片
-  presetItem("pic_yczp", "色花图片", "原创自拍区", "photo.fill"),
-  presetItem("pic_ztzp", "色花图片", "转帖自拍", "photo.fill"),
-  presetItem("pic_hrjp", "色花图片", "华人街拍区", "photo.fill"),
-  presetItem("pic_yzxa", "色花图片", "亚洲性爱", "photo.fill"),
-  presetItem("pic_omxa", "色花图片", "欧美性爱", "photo.fill"),
-  presetItem("pic_ktdm", "色花图片", "卡通动漫", "photo.fill"),
-  presetItem("pic_ttxz", "色花图片", "套图下载", "photo.fill"),
+  presetItem("pic_yczp", "色花图片", "原创自拍区", "photo.fill", "155"),
+  presetItem("pic_ztzp", "色花图片", "转帖自拍", "photo.fill", "125"),
+  presetItem("pic_hrjp", "色花图片", "华人街拍区", "photo.fill", "50"),
+  presetItem("pic_yzxa", "色花图片", "亚洲性爱", "photo.fill", "48"),
+  presetItem("pic_omxa", "色花图片", "欧美性爱", "photo.fill", "49"),
+  presetItem("pic_ktdm", "色花图片", "卡通动漫", "photo.fill", "117"),
+  presetItem("pic_ttxz", "色花图片", "套图下载", "photo.fill", "165"),
 
   // 色花文学
-  presetItem("lit_ycxs", "色花文学", "原创小说", "doc.text.fill"),
-  presetItem("lit_llrq", "色花文学", "乱伦人妻", "doc.text.fill"),
-  presetItem("lit_qcxy", "色花文学", "青春校园", "doc.text.fill"),
-  presetItem("lit_wxxh", "色花文学", "武侠虚幻", "doc.text.fill"),
-  presetItem("lit_jqds", "色花文学", "激情都市", "doc.text.fill"),
-  presetItem("lit_txtxs", "色花文学", "TXT小说下载", "doc.text.fill"),
+  presetItem("lit_ycxs", "色花文学", "原创小说", "doc.text.fill", "154"),
+  presetItem("lit_llrq", "色花文学", "乱伦人妻", "doc.text.fill", "135"),
+  presetItem("lit_qcxy", "色花文学", "青春校园", "doc.text.fill", "137"),
+  presetItem("lit_wxxh", "色花文学", "武侠虚幻", "doc.text.fill", "138"),
+  presetItem("lit_jqds", "色花文学", "激情都市", "doc.text.fill", "136"),
+  presetItem("lit_txtxs", "色花文学", "TXT小说下载", "doc.text.fill", "139"),
 
   // AI综合区
-  presetItem("ai_dj", "AI综合区", "AI短剧", "sparkles"),
-  presetItem("ai_zq", "AI综合区", "AI专区", "sparkles"),
-  presetItem("ai_jl", "AI综合区", "AI交流", "sparkles"),
+  presetItem("ai_dj", "AI综合区", "AI短剧", "sparkles", "172"),
+  presetItem("ai_zq", "AI综合区", "AI专区", "sparkles", "166"),
+  presetItem("ai_jl", "AI综合区", "AI交流", "sparkles", "174"),
 
   // 综合讨论区
   presetItem("gen_zhtl", "综合讨论区", "综合讨论区", "bubble.left.and.bubble.right.fill", "95"),
-  presetItem("gen_wyyc", "综合讨论区", "网友原创区", "bubble.left.and.bubble.right.fill"),
-  presetItem("gen_ztjl", "综合讨论区", "转帖交流区", "bubble.left.and.bubble.right.fill"),
-  presetItem("gen_qpxs", "综合讨论区", "求片问答悬赏区", "bubble.left.and.bubble.right.fill"),
-  presetItem("gen_tsjy", "综合讨论区", "投诉建议区", "bubble.left.and.bubble.right.fill"),
-  presetItem("gen_jyss", "综合讨论区", "禁言申诉区", "bubble.left.and.bubble.right.fill"),
-  presetItem("gen_zycs", "综合讨论区", "资源出售区", "bubble.left.and.bubble.right.fill"),
-  presetItem("gen_tgyqm", "综合讨论区", "投稿送邀请码", "bubble.left.and.bubble.right.fill"),
+  presetItem("gen_wyyc", "综合讨论区", "网友原创区", "bubble.left.and.bubble.right.fill", "141"),
+  presetItem("gen_ztjl", "综合讨论区", "转帖交流区", "bubble.left.and.bubble.right.fill", "142"),
+  presetItem("gen_qpxs", "综合讨论区", "求片问答悬赏区", "bubble.left.and.bubble.right.fill", "143"),
+  presetItem("gen_tsjy", "综合讨论区", "投诉建议区", "bubble.left.and.bubble.right.fill", "96"),
+  presetItem("gen_jyss", "综合讨论区", "禁言申诉区", "bubble.left.and.bubble.right.fill", "150"),
+  presetItem("gen_zycs", "综合讨论区", "资源出售区", "bubble.left.and.bubble.right.fill", "97"),
+  presetItem("gen_tgyqm", "综合讨论区", "投稿送邀请码", "bubble.left.and.bubble.right.fill", "157"),
 ]
 
 export const CATEGORY_ICON_OPTIONS = [
