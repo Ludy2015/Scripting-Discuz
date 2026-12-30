@@ -32,6 +32,7 @@ export interface FavoriteThread {
   author: string
   time: string
   isVideo?: boolean
+  isImageGallery?: boolean
   savedAt: number
 }
 

@@ -11,7 +11,7 @@ import {
   useEffect,
   useState,
 } from "scripting"
-import { ContentBlockRow } from "../components/RichContentView"
+import { ContentBlockRow, GalleryImageTile, openGalleryPreview } from "../components/RichContentView"
 import { VideoPlayerBox } from "../components/VideoPlayerBox"
 import { fetchThreadMainPost, isFavoriteThread, toggleFavoriteThread } from "../services/discuz"
 import { openAttachmentInBrowser } from "../services/imageCache"
@@ -22,9 +22,16 @@ interface ThreadDetailPageProps {
   initialTitle: string
   threadUrl: string
   isVideo?: boolean
+  isImageGallery?: boolean
 }
 
-export function ThreadDetailPage({ tid, initialTitle, threadUrl, isVideo }: ThreadDetailPageProps) {
+export function ThreadDetailPage({
+  tid,
+  initialTitle,
+  threadUrl,
+  isVideo,
+  isImageGallery,
+}: ThreadDetailPageProps) {
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState("")
   const [post, setPost] = useState<ThreadMainPost | null>(null)
@@ -59,6 +66,7 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl, isVideo }: Thre
       author: post?.author || "楼主",
       time: post?.time || "",
       isVideo: Boolean(isVideo || post?.videoUrl),
+      isImageGallery: Boolean(isImageGallery),
     })
     setFavorited(res.added)
   }
@@ -131,11 +139,62 @@ export function ThreadDetailPage({ tid, initialTitle, threadUrl, isVideo }: Thre
       ) : null}
 
       {post && post.blocks.length > 0 ? (
-        <Section header={<Text>{post.videoUrl ? "视频简介" : "正文"}</Text>}>
-          {post.blocks.map((block, index) => (
-            <ContentBlockRow key={index} block={block} />
-          ))}
-        </Section>
+        isImageGallery ? (
+          (() => {
+            const imageUrls = post.blocks
+              .filter((b): b is { type: "image"; url: string; alt?: string } => b.type === "image")
+              .map((b) => b.url)
+            const otherBlocks = post.blocks.filter((b) => b.type !== "image")
+            const leftImgs: { url: string; index: number }[] = []
+            const rightImgs: { url: string; index: number }[] = []
+            imageUrls.forEach((url, idx) => {
+              if (idx % 2 === 0) leftImgs.push({ url, index: idx })
+              else rightImgs.push({ url, index: idx })
+            })
+
+            return (
+              <>
+                {otherBlocks.length > 0 ? (
+                  <Section header={<Text>说明</Text>}>
+                    {otherBlocks.map((block, index) => (
+                      <ContentBlockRow key={index} block={block} />
+                    ))}
+                  </Section>
+                ) : null}
+                {imageUrls.length > 0 ? (
+                  <Section header={<Text>图集（共 {imageUrls.length} 张，点击预览/保存）</Text>}>
+                    <HStack alignment="top" spacing={8}>
+                      <VStack spacing={8} frame={{ maxWidth: "infinity" }}>
+                        {leftImgs.map((item) => (
+                          <GalleryImageTile
+                            key={item.index}
+                            url={item.url}
+                            onPress={() => openGalleryPreview(imageUrls, item.index)}
+                          />
+                        ))}
+                      </VStack>
+                      <VStack spacing={8} frame={{ maxWidth: "infinity" }}>
+                        {rightImgs.map((item) => (
+                          <GalleryImageTile
+                            key={item.index}
+                            url={item.url}
+                            onPress={() => openGalleryPreview(imageUrls, item.index)}
+                          />
+                        ))}
+                      </VStack>
+                    </HStack>
+                  </Section>
+                ) : null}
+              </>
+            )
+          })()
+        ) : (
+          <Section header={<Text>{post.videoUrl ? "视频简介" : "正文"}</Text>}>
+            {post.blocks.map((block, index) => (
+              <ContentBlockRow key={index} block={block} />
+            ))}
+          </Section>
+        )
       ) : null}
     </List>
   )

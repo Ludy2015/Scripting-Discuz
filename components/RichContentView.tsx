@@ -6,6 +6,209 @@ interface RichContentViewProps {
   blocks: ContentBlock[]
 }
 
+function GalleryPreviewModal({
+  urls,
+  initialIndex,
+}: {
+  urls: string[]
+  initialIndex: number
+}) {
+  const dismiss = Navigation.useDismiss()
+  const [index, setIndex] = useState(initialIndex)
+  const [saving, setSaving] = useState(false)
+  const [tip, setTip] = useState("")
+  const currentUrl = urls[index] || ""
+
+  const handleSaveToPhotos = async () => {
+    if (saving || !currentUrl) return
+    setSaving(true)
+    setTip("")
+    try {
+      const localPath = await downloadImageToTemp(currentUrl)
+      const photos = (globalThis as Record<string, unknown>).Photos as
+        | { savePhoto?: (path: string) => Promise<boolean> }
+        | undefined
+      if (photos && typeof photos.savePhoto === "function") {
+        const ok = await photos.savePhoto(localPath)
+        setTip(ok ? "已保存到相册" : "保存失败（请检查相册权限）")
+      } else {
+        setTip("当前环境不支持 Photos.savePhoto")
+      }
+    } catch (err) {
+      setTip(err instanceof Error ? err.message : String(err))
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const handleQuickLookSlide = async () => {
+    setTip("正在准备滑动预览...")
+    try {
+      const ordered = [...urls.slice(index), ...urls.slice(0, index)]
+      const paths = await Promise.all(ordered.map((u) => downloadImageToTemp(u).catch(() => "")))
+      const validPaths = paths.filter(Boolean)
+      const ql = (globalThis as Record<string, unknown>).QuickLook as
+        | { previewURLs?: (fileUrls: string[], fullscreen?: boolean) => Promise<void> }
+        | undefined
+      if (validPaths.length > 0 && ql && typeof ql.previewURLs === "function") {
+        setTip("")
+        await ql.previewURLs(validPaths, true)
+      } else {
+        setTip("当前环境不支持多图滑动预览")
+      }
+    } catch (err) {
+      setTip(err instanceof Error ? err.message : String(err))
+    }
+  }
+
+  return (
+    <VStack
+      spacing={12}
+      padding={16}
+      frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      background="black"
+    >
+      <HStack spacing={12}>
+        <Button title="关闭" foregroundStyle="white" action={() => dismiss()} />
+        <Spacer />
+        <Text font="subheadline" foregroundStyle="white">
+          {index + 1} / {urls.length}
+        </Text>
+        <Spacer />
+        <Button
+          title={saving ? "保存中..." : "存到相册"}
+          foregroundStyle="white"
+          action={handleSaveToPhotos}
+        />
+      </HStack>
+
+      <Spacer />
+      <Image
+        key={currentUrl}
+        imageUrl={currentUrl}
+        placeholder={<ProgressView />}
+        resizable
+        scaleToFit
+        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+      />
+      <Spacer />
+
+      {tip ? (
+        <Text font="caption" foregroundStyle="white">
+          {tip}
+        </Text>
+      ) : null}
+
+      <HStack spacing={16}>
+        <Button
+          title="上一张"
+          foregroundStyle={index > 0 ? "white" : "gray"}
+          action={() => {
+            if (index > 0) {
+              setTip("")
+              setIndex(index - 1)
+            }
+          }}
+        />
+        <Spacer />
+        <Button title="滑动预览" foregroundStyle="white" action={handleQuickLookSlide} />
+        <Spacer />
+        <Button
+          title="下一张"
+          foregroundStyle={index < urls.length - 1 ? "white" : "gray"}
+          action={() => {
+            if (index < urls.length - 1) {
+              setTip("")
+              setIndex(index + 1)
+            }
+          }}
+        />
+      </HStack>
+    </VStack>
+  )
+}
+
+export async function openGalleryPreview(urls: string[], startIndex: number): Promise<void> {
+  await Navigation.present({
+    element: <GalleryPreviewModal urls={urls} initialIndex={startIndex} />,
+    modalPresentationStyle: "fullScreen",
+  })
+}
+
+export function GalleryImageTile({
+  url,
+  onPress,
+}: {
+  url: string
+  onPress: () => void
+}) {
+  const [fallbackPath, setFallbackPath] = useState("")
+  const [failed, setFailed] = useState(false)
+
+  const handleError = () => {
+    if (fallbackPath || failed) return
+    downloadImageToTemp(url)
+      .then((path) => setFallbackPath(path))
+      .catch(() => setFailed(true))
+  }
+
+  return (
+    <Button action={onPress}>
+      <VStack
+        frame={{ maxWidth: "infinity" }}
+        background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+        clipShape={{ type: "rect", cornerRadius: 8 }}
+      >
+        {fallbackPath ? (
+          <Image
+            filePath={fallbackPath}
+            resizable
+            scaleToFit
+            frame={{ maxWidth: "infinity", height: 180 }}
+            clipShape={{ type: "rect", cornerRadius: 8 }}
+          />
+        ) : !failed ? (
+          <Image
+            imageUrl={url}
+            placeholder={
+              <VStack frame={{ maxWidth: "infinity", height: 180 }}>
+                <Spacer />
+                <HStack>
+                  <Spacer />
+                  <ProgressView />
+                  <Spacer />
+                </HStack>
+                <Spacer />
+              </VStack>
+            }
+            resizable
+            scaleToFit
+            frame={{ maxWidth: "infinity", height: 180 }}
+            clipShape={{ type: "rect", cornerRadius: 8 }}
+            onError={handleError}
+          />
+        ) : (
+          <VStack frame={{ maxWidth: "infinity", height: 180 }}>
+            <Spacer />
+            <HStack>
+              <Spacer />
+              <Image
+                systemName="photo"
+                foregroundStyle="secondary"
+                resizable
+                scaleToFit
+                frame={{ width: 24, height: 24 }}
+              />
+              <Spacer />
+            </HStack>
+            <Spacer />
+          </VStack>
+        )}
+      </VStack>
+    </Button>
+  )
+}
+
 function ImagePreviewModal({ url, filePath }: { url: string; filePath?: string }) {
   const dismiss = Navigation.useDismiss()
 

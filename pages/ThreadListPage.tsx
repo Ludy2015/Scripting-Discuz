@@ -141,6 +141,7 @@ function VideoGridCard({ thread }: { thread: ThreadSummary }) {
 
 export function ThreadListPage({ category }: ThreadListPageProps) {
   const isVideoCategory = category.group === "在线视频区"
+  const isImageGalleryCategory = category.group === "色花图片"
   const [page, setPage] = useState(1)
   const [loading, setLoading] = useState(true)
   const [loadingMore, setLoadingMore] = useState(false)
@@ -295,6 +296,7 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
                 initialTitle={thread.title}
                 threadUrl={thread.url}
                 isVideo={false}
+                isImageGallery={isImageGalleryCategory}
               />
             }
           >
