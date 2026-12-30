@@ -560,6 +560,10 @@ function extractCoverFromHtml(fragment: string, origin: string): string {
     if (/avatar|noavatar|online_|icon|arrow|logo/i.test(block.url)) continue
     return block.url
   }
+  const bgMatch = fragment.match(/background(?:-image)?:\s*url\(\s*["']?([^"')]+)["']?\s*\)/i)
+  if (bgMatch?.[1] && !/avatar|noavatar|online_|icon|arrow|logo|none\.gif/i.test(bgMatch[1])) {
+    return resolveUrl(bgMatch[1], origin)
+  }
   return ""
 }
 
@@ -734,6 +738,9 @@ function extractImageBlockFromTag(imgTag: string, origin: string): ContentBlock 
     pickAttr("zoomfile"),
     pickAttr("file"),
     pickAttr("data-original"),
+    pickAttr("data-src"),
+    pickAttr("lay-src"),
+    pickAttr("data-echo"),
     pickAttr("src"),
   ].filter((u) => u && !/static\/image\/(?:smiley|common\/none|common\/loading)/i.test(u))
   const rawSrc = candidates[0] || ""

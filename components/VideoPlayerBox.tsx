@@ -37,14 +37,6 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
     }
   }, [player])
 
-  const handleTogglePlay = () => {
-    if (playing) {
-      player.pause()
-    } else {
-      player.play()
-    }
-  }
-
   const copyVideoUrl = async (silent = false) => {
     try {
       const pasteboard = (globalThis as Record<string, unknown>).Pasteboard as
@@ -94,6 +86,54 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
     }
   }
 
+  const handlePlayAction = async () => {
+    if (playing) {
+      player.pause()
+      return
+    }
+
+    const dialog = (globalThis as Record<string, unknown>).Dialog as
+      | {
+          actionSheet?: (opts: {
+            title: string
+            message?: string
+            cancelButton?: boolean
+            actions: Array<{ label: string; destructive?: boolean }>
+          }) => Promise<number | null>
+        }
+      | undefined
+
+    if (!dialog || typeof dialog.actionSheet !== "function") {
+      player.play()
+      return
+    }
+
+    const idx = await dialog.actionSheet({
+      title: "选择播放方式",
+      cancelButton: true,
+      actions: [
+        { label: "内置播放器播放" },
+        ...EXTERNAL_PLAYERS.map((item) => ({ label: item.name })),
+        { label: "复制视频地址" },
+      ],
+    })
+
+    if (idx === null || idx === undefined) return
+    if (idx === 0) {
+      player.play()
+      return
+    }
+    const extIdx = idx - 1
+    if (extIdx >= 0 && extIdx < EXTERNAL_PLAYERS.length) {
+      const target = EXTERNAL_PLAYERS[extIdx]
+      await handleOpenExternalPlayer(target.name, target.buildUrl(videoUrl))
+      return
+    }
+    if (idx === EXTERNAL_PLAYERS.length + 1) {
+      await copyVideoUrl(false)
+    }
+  }
+
   return (
     <VStack alignment="leading" spacing={10}>
       <VideoPlayer player={player} frame={{ maxWidth: "infinity", height: 220 }} />
@@ -103,24 +143,10 @@ export function VideoPlayerBox({ videoUrl }: VideoPlayerBoxProps) {
         </Text>
       ) : null}
       <HStack spacing={12}>
-        <Button title={playing ? "暂停" : "播放"} action={handleTogglePlay} />
+        <Button title={playing ? "暂停" : "播放"} action={handlePlayAction} />
         <Spacer />
         <Button title={copied ? "已复制地址" : "复制视频地址"} action={() => copyVideoUrl(false)} />
       </HStack>
-      <VStack alignment="leading" spacing={6}>
-        <Text font="caption" foregroundStyle="secondary">
-          使用第三方播放器打开：
-        </Text>
-        <HStack spacing={10}>
-          {EXTERNAL_PLAYERS.map((item) => (
-            <Button
-              key={item.name}
-              title={item.name}
-              action={() => handleOpenExternalPlayer(item.name, item.buildUrl(videoUrl))}
-            />
-          ))}
-        </HStack>
-      </VStack>
     </VStack>
   )
 }

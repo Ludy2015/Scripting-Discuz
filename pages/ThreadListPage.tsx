@@ -14,11 +14,90 @@ import {
   useState,
 } from "scripting"
 import { fetchCategoryThreads } from "../services/discuz"
+import { downloadImageToTemp } from "../services/imageCache"
 import type { ForumCategory, ThreadSummary } from "../types/forum"
 import { ThreadDetailPage } from "./ThreadDetailPage"
 
 interface ThreadListPageProps {
   category: ForumCategory
+}
+
+function CoverImage({ coverUrl, duration }: { coverUrl?: string; duration?: string }) {
+  const [fallbackPath, setFallbackPath] = useState("")
+  const [failed, setFailed] = useState(false)
+
+  const handleImageError = () => {
+    if (!coverUrl || fallbackPath || failed) return
+    downloadImageToTemp(coverUrl)
+      .then((path) => setFallbackPath(path))
+      .catch(() => setFailed(true))
+  }
+
+  const durationOverlay = duration
+    ? {
+        content: (
+          <Text
+            font="caption"
+            foregroundStyle="white"
+            padding={{ horizontal: 6, vertical: 2 }}
+            background={{ style: "black", shape: { type: "rect", cornerRadius: 4 } }}
+          >
+            {duration}
+          </Text>
+        ),
+        alignment: "topTrailing" as const,
+      }
+    : undefined
+
+  if (fallbackPath) {
+    return (
+      <Image
+        filePath={fallbackPath}
+        resizable
+        scaleToFit
+        frame={{ maxWidth: "infinity", height: 115 }}
+        clipShape={{ type: "rect", cornerRadius: 8 }}
+        overlay={durationOverlay}
+      />
+    )
+  }
+
+  if (coverUrl && !failed) {
+    return (
+      <Image
+        imageUrl={coverUrl}
+        placeholder={<ProgressView />}
+        resizable
+        scaleToFit
+        frame={{ maxWidth: "infinity", height: 115 }}
+        clipShape={{ type: "rect", cornerRadius: 8 }}
+        overlay={durationOverlay}
+        onError={handleImageError}
+      />
+    )
+  }
+
+  return (
+    <VStack
+      frame={{ maxWidth: "infinity", height: 115 }}
+      background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
+      overlay={durationOverlay}
+    >
+      <Spacer />
+      <HStack>
+        <Spacer />
+        <Image
+          systemName="play.rectangle.fill"
+          foregroundStyle="secondary"
+          resizable
+          scaleToFit
+          frame={{ width: 28, height: 22 }}
+        />
+        <Spacer />
+      </HStack>
+      <Spacer />
+    </VStack>
+  )
 }
 
 function VideoGridCard({ thread }: { thread: ThreadSummary }) {
@@ -35,60 +114,15 @@ function VideoGridCard({ thread }: { thread: ThreadSummary }) {
     >
       <VStack
         alignment="leading"
-        spacing={6}
+        spacing={8}
         padding={8}
         frame={{ maxWidth: "infinity" }}
         background={{ style: "secondarySystemBackground", shape: { type: "rect", cornerRadius: 10 } }}
       >
-        {thread.coverUrl ? (
-          <Image
-            imageUrl={thread.coverUrl}
-            placeholder={<ProgressView />}
-            resizable
-            scaleToFill
-            frame={{ maxWidth: "infinity", height: 110 }}
-            clipShape={{ type: "rect", cornerRadius: 8 }}
-          />
-        ) : (
-          <VStack
-            frame={{ maxWidth: "infinity", height: 110 }}
-            background={{ style: "tertiarySystemBackground", shape: { type: "rect", cornerRadius: 8 } }}
-          >
-            <Spacer />
-            <HStack>
-              <Spacer />
-              <Image
-                systemName="play.rectangle.fill"
-                foregroundStyle="secondary"
-                resizable
-                scaleToFit
-                frame={{ width: 28, height: 22 }}
-              />
-              <Spacer />
-            </HStack>
-            <Spacer />
-          </VStack>
-        )}
-
-        <Text font="subheadline" bold foregroundStyle="primary" frame={{ height: 40 }}>
+        <CoverImage coverUrl={thread.coverUrl} duration={thread.duration} />
+        <Text font="subheadline" bold foregroundStyle="primary">
           {thread.title}
         </Text>
-
-        <HStack spacing={4}>
-          <Text font="caption" foregroundStyle="secondary">
-            {thread.author}
-          </Text>
-          <Spacer />
-          {thread.duration ? (
-            <Text font="caption" foregroundStyle="systemBlue">
-              {thread.duration}
-            </Text>
-          ) : thread.time ? (
-            <Text font="caption" foregroundStyle="secondary">
-              {thread.time}
-            </Text>
-          ) : null}
-        </HStack>
       </VStack>
     </NavigationLink>
   )
@@ -142,10 +176,15 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
   }, [category.id])
 
   if (isVideoCategory) {
-    const videoPairs: ThreadSummary[][] = []
-    for (let i = 0; i < threads.length; i += 2) {
-      videoPairs.push(threads.slice(i, i + 2))
-    }
+    const leftColumn: ThreadSummary[] = []
+    const rightColumn: ThreadSummary[] = []
+    threads.forEach((item, index) => {
+      if (index % 2 === 0) {
+        leftColumn.push(item)
+      } else {
+        rightColumn.push(item)
+      }
+    })
 
     return (
       <ScrollView
@@ -178,16 +217,20 @@ export function ThreadListPage({ category }: ThreadListPageProps) {
             </Text>
           ) : null}
 
-          {videoPairs.map((pair, rowIdx) => (
-            <HStack key={pair[0]?.tid || rowIdx} spacing={10}>
-              <VideoGridCard thread={pair[0]} />
-              {pair[1] ? (
-                <VideoGridCard thread={pair[1]} />
-              ) : (
-                <VStack frame={{ maxWidth: "infinity" }} />
-              )}
+          {threads.length > 0 ? (
+            <HStack alignment="top" spacing={10}>
+              <VStack spacing={10} frame={{ maxWidth: "infinity" }}>
+                {leftColumn.map((thread) => (
+                  <VideoGridCard key={thread.tid} thread={thread} />
+                ))}
+              </VStack>
+              <VStack spacing={10} frame={{ maxWidth: "infinity" }}>
+                {rightColumn.map((thread) => (
+                  <VideoGridCard key={thread.tid} thread={thread} />
+                ))}
+              </VStack>
             </HStack>
-          ))}
+          ) : null}
 
           {hasNextPage ? (
             <HStack padding={{ top: 8, bottom: 16 }}>
